@@ -30,7 +30,7 @@
 - Add general file attachments by dragging files onto a memo or using its attachment picker. Use the image button, drag an image, or paste a screenshot with Ctrl+V in the editor for an optimized preview; resize the preview from its lower-right corner and click it to inspect at full size.
 - Toggle Draw Mode with the pencil button or Ctrl+Shift+D. Choose Pen, Highlighter, or Eraser; Ctrl+Z undoes the last stroke while Draw Mode is active. Text editing resumes when Draw Mode is off. Saved strokes remain visible in compact mode and scale with the memo.
 - Deleted notes remain in Trash for restoration before automatic cleanup.
-- Switch between English and Hong Kong Traditional Chinese in **Settings → General → Language**. Windows locales other than `zh-HK` default to English until the user chooses a language.
+- New installations default to Hong Kong Traditional Chinese (`zh-HK`) and the light theme. Users can switch between English and Hong Kong Traditional Chinese in **Settings → General → Language**; saved preferences are retained.
 
 ## Developer Guideline
 

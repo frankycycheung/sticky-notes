@@ -138,7 +138,7 @@ export function applyTheme(name: ThemeName, customColor: string) {
 
 export function loadTheme() {
   const raw = localStorage.getItem(KEY)
-  let name: ThemeName = 'dark'
+  let name: ThemeName = 'light'
   let custom = '#4C9EEB'
   if (raw) {
     try {

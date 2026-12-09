@@ -27,7 +27,7 @@ Use this skill when changing this repository. It is a Windows-first Tauri v2 des
 
 ## Localization
 
-- English is the source wording. User-facing UI supports English (`en`) and Hong Kong Traditional Chinese (`zh-HK`) only; Windows `zh-HK` selects the Chinese dictionary and other locales fall back to English. Persist the user's selection and keep independent webviews and native tray labels in sync.
+- English is the source wording. User-facing UI supports English (`en`) and Hong Kong Traditional Chinese (`zh-HK`) only; new installations default to `zh-HK` and the light theme. Persist the user's selections and keep independent webviews and native tray labels in sync.
 - Keep both project guides current: update `PROJECT_GUIDE.md` in English and `PROJECT_GUIDE.zh-HK.md` in Hong Kong Traditional Chinese together whenever features, user instructions, developer workflows, or supported behavior described by either guide changes. Preserve matching section structure and meaning; keep code paths, identifiers, commands, and locale codes unchanged.
 - Keep translations in the shared i18n dictionaries. Do not translate note content or user-defined category names. Existing seeded category labels may be translated at the presentation boundary; do not rewrite user data as a localization shortcut.
 - Use lowercase-first camelCase lookup keys (for example, `deleteNote`) in `t()` calls; keep the English source wording in `src/i18n/en.ts` and matching Hong Kong translations in `src/i18n/zh-HK.ts`.

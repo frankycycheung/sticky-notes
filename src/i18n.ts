@@ -15,14 +15,9 @@ const dictionaries: Record<Locale, Dictionary> = {
 const STORAGE_KEY = 'sticky-language'
 const CHANGE_EVENT = 'sticky-language-changed'
 
-function detectLocale(): Locale {
-  const language = navigator.language.toLowerCase()
-  return language.startsWith('zh-hk') ? 'zh-HK' : 'en'
-}
-
 export function getLocale(): Locale {
   const saved = localStorage.getItem(STORAGE_KEY)
-  return saved === 'zh-HK' || saved === 'en' ? saved : detectLocale()
+  return saved === 'zh-HK' || saved === 'en' ? saved : 'zh-HK'
 }
 
 export function t(message: string, ...args: string[]): string {

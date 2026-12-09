@@ -55,9 +55,9 @@ export default function SettingsPanel({ onClose }: Props) {
   const [theme, setTheme] = useState<ThemeName>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem('sticky-theme') ?? '{}')
-      return (parsed.name as ThemeName) ?? 'dark'
+      return (parsed.name as ThemeName) ?? 'light'
     } catch {
-      return 'dark'
+      return 'light'
     }
   })
   const [customColor, setCustomColor] = useState<string>(() => {
