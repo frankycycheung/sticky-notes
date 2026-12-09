@@ -1,184 +1,190 @@
 # Sticky Notes
 
-轻量级 Windows 桌面便签 —— 每个便签都是一个独立、无边框、可透明的窗口，随手写在桌面任意角落；数据全部落在本机 SQLite，不联网也能用。
+輕量級 Windows 桌面便條——每張便條都是獨立、無邊框、可透明的視窗，可放在桌面任何位置；資料儲存在本機 SQLite，無須連線也可使用。
 
 [![release](https://img.shields.io/github/v/release/AntonStar1A1/sticky-notes?label=release&color=e5484d)](https://github.com/AntonStar1A1/sticky-notes/releases)
-[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4c9eeb)](#安装)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4c9eeb)](#安裝)
 [![stack](https://img.shields.io/badge/Tauri%202%20·%20React%2019%20·%20Rust-24c8db)](https://v2.tauri.app/)
 [![license](https://img.shields.io/badge/license-MIT-5fae62)](LICENSE)
 
 <table>
   <tr>
-    <td align="center"><img src="screenshots/manager.png" width="215" alt="管理台"></td>
-    <td align="center"><img src="screenshots/note.png" width="300" alt="便签窗口"></td>
-    <td align="center"><img src="screenshots/pomodoro-timer.png" width="235" alt="番茄钟"></td>
+    <td align="center"><img src="screenshots/manager.png" width="215" alt="管理器"></td>
+    <td align="center"><img src="screenshots/note.png" width="300" alt="便條視窗"></td>
+    <td align="center"><img src="screenshots/pomodoro-timer.png" width="235" alt="番茄鐘"></td>
   </tr>
   <tr align="center">
-    <td><sub>管理台 —— 分组、搜索、拖拽排序</sub></td>
-    <td><sub>便签窗口 —— 待办、附件、玻璃质感</sub></td>
-    <td><sub>番茄钟 —— 计时 + 打点 + 统计</sub></td>
+    <td><sub>管理器——分類、搜尋、拖曳排序</sub></td>
+    <td><sub>便條視窗——待辦事項、附件、玻璃質感</sub></td>
+    <td><sub>番茄鐘——計時、計次、統計</sub></td>
   </tr>
 </table>
 
 ## 功能
 
-**便签**
+**便條**
 
-- 多窗口便签：每条便签独立窗口，透明无边框，位置与尺寸自动记住
-- 待办清单：便签内嵌待办项，勾选后置灰，底部显示「1/3 已完成」
-- 附件：拖入图片或文件即可挂到便签上，点击用系统默认程序打开
-- 便签样式：玻璃 / 纯色 / 渐变三种窗口样式，颜色可自定义
-- 字数统计：编辑区实时显示字数（可在设置中关闭）
+- 多視窗便條：每張便條都有獨立、透明、無邊框的視窗，自動記錄位置及大小。
+- 待辦清單：在便條內加入待辦事項，勾選後會變淡，並可顯示完成進度。
+- 附件：拖入或選擇檔案，使用系統預設程式開啟；圖片亦可拖入、選擇或使用 `Ctrl+V` 貼上，並支援預覽及調整大小。
+- 便條樣式：支援玻璃、純色及漸層視窗樣式，並可自訂字型、文字及便條紙顏色。
+- 繪圖：使用畫筆、螢光筆及橡皮擦註記，支援復原並儲存筆跡。
+- 字數統計：可在設定中開啟編輯區字數顯示。
 
-**组织与检索**
+**整理與搜尋**
 
-- 分组管理：右键把便签归入分组，分组可重命名、可拖动排序
-- 拖拽排序：分组与便签都支持鼠标拖拽重排，触控长按同样可用
-- 搜索：按标题与内容过滤便签
-- 时间轴：记录每次修改，支持新旧内容差异对比
-- 回收站：删除的便签保留 30 天可恢复，到期自动清理
-- 导出：单条或全部导出为 JSON / CSV
+- 分類管理：將便條移至分類；分類可重新命名及拖曳排序。
+- 優先順序：便條內可選擇高、中或低；管理器左側色條分別以紅、黃、綠色表示，並支援優先排序及排列已開啟的便條。
+- 拖曳排序：分類與便條均支援滑鼠拖曳重新排序，亦可使用觸控長按。
+- 搜尋：按標題及內容篩選便條。
+- 時間軸：記錄便條操作，支援比較修改前後的內容。
+- 回收桶：已刪除的便條保留 30 天供還原，到期自動清理。
+- 匯出：單張便條可匯出為文字檔，全部資料可匯出為 JSON 或 CSV。
 
-**专注（番茄钟）**
+**專注（番茄鐘）**
 
-- 独立窗口，与便签主界面互不影响
-- 正计时（秒表）与倒计时（5 / 15 / 25 / 45 / 60 分钟预设）
-- 打点：每个节点记录段内用时、会话累计与打点时刻，可改名、可删除
-- 历史：按天归档，今日 / 本周 / 累计统计，展开可查看当次所有节点
-- 迷你模式：只保留环形计时，钉在最上层
-- 关闭窗口会先把进行中的计时暂停存档，重开从暂停处继续
+- 獨立視窗，與便條管理器互不影響。
+- 正計時（秒錶）及倒數計時（5／15／25／45／60 分鐘預設）。
+- 計次：記錄每段用時、工作階段累計時間及計次時刻，可重新命名或刪除。
+- 歷史：按日歸檔，提供今日、本週及累計統計，可展開查看每次計時。
+- 迷你模式：只保留環形計時器，並保持置頂。
+- 關閉視窗前會暫停並儲存進行中的計時，重新開啟後可繼續。
 
-**系统集成**
+**系統整合**
 
-- 窗口置顶：便签与管理台都能一键 pin 在最前
-- 边缘吸附：贴边自动收起，鼠标靠近再滑出
-- 全局快捷键：新建便签 / 剪贴板建便签 / 快速记录 / 唤起番茄钟
-- 系统托盘：关窗口只是收进托盘，可完全后台运行
-- 隐私锁：给「隐私」分组设置密码，忘记密码可用两个安全问题重置
-- 自动更新：应用内检查并安装新版本，安装包经 minisign 签名校验
+- 視窗置頂：便條及管理器均可置頂。
+- 邊緣吸附：視窗靠近螢幕邊緣時自動收起，滑鼠靠近後滑出。
+- 全域快速鍵：新增便條、從剪貼簿建立便條、快速輸入及開啟番茄鐘。
+- 系統匣：關閉管理器視窗只會將它收至系統匣，程式可繼續在背景執行。
+- 私人分類鎖定：設定密碼後，可使用兩個安全問題重設忘記的密碼。
+- 自動更新：在應用程式內檢查及安裝新版本，安裝套件會經 minisign 簽名驗證。
+- 語言：支援英文及香港繁體中文，可在設定中切換。
 
-## 番茄钟
+## 番茄鐘
 
-番茄钟是一个独立窗口，可以从**管理台左侧工具栏的秒表图标**、**托盘菜单「番茄钟」**、或按 `Ctrl+Shift+P` 打开。
+番茄鐘是獨立視窗，可透過**管理器左側工具列的計時器圖示**、**系統匣選單「番茄鐘」**或 `Ctrl+Shift+P` 開啟。
 
-| 场景 | 行为 |
+| 操作 | 行為 |
 |------|------|
-| 正计时 | 从 0 累加，环形进度按 25 分钟一圈循环，适合记录不限时的专注 |
-| 倒计时 | 到点自动收尾存档，播放提示音并把窗口提到前台 + 任务栏闪烁 |
-| 打点 | 记录「距上一节点用了多久 / 会话累计 / 打点时刻」，正在进行的一段实时显示 |
-| 结束 | 写入历史；时长不足 30 秒且没有任何节点时自动丢弃，不污染统计 |
-| 重置 | 二次确认后丢弃当前会话（节点一并删除） |
-| 关闭 × | 窗口真正关闭；进行中的计时会先按墙上时钟暂停存档 |
-| 最小化 | 窗口收进任务栏但计时继续，倒计时到点仍会提醒 |
+| 正計時 | 從 0 開始累加，環形進度每 25 分鐘循環一次，適合記錄不限時的專注時間 |
+| 倒數計時 | 時間到後自動結束並存檔、播放提示音、將視窗置前及閃動工作列 |
+| 計次 | 記錄距上一次計次的時間、工作階段累計時間及計次時刻；目前一段的時間會即時顯示 |
+| 結束 | 寫入歷史；不足 30 秒且沒有計次時自動捨棄 |
+| 重設 | 確認後捨棄目前工作階段及其計次 |
+| 關閉 × | 關閉視窗前先暫停並儲存進行中的計時 |
+| 最小化 | 視窗收至工作列但計時繼續，倒數結束時仍會提醒 |
 
-窗口内快捷键：`空格` 开始 / 暂停 · `L` 打点 · `H` 历史 · `Esc` 收起迷你或返回
+視窗內快速鍵：`空格` 開始／暫停 · `L` 計次 · `H` 歷史 · `Esc` 收起迷你模式或返回。
 
 <p align="center">
-  <img src="screenshots/pomodoro-history.png" width="340" alt="番茄钟历史">
+  <img src="screenshots/pomodoro-history.png" width="340" alt="番茄鐘歷史">
   <br>
-  <sub>历史按天归档，展开可看当次的每个节点</sub>
+  <sub>歷史按日歸檔，可展開查看每次計時的各個計次</sub>
 </p>
 
-计时口径说明：会话只存「已累计毫秒」与「当前运行段起点」，实际用时 = 累计 + 当前时间 − 起点。因此隐藏窗口、系统休眠、甚至重启应用后再次打开，计时都能无缝续上，不会因为渲染节流而漂移。
+計時會儲存已累計毫秒及目前執行時段的起點，依實際時間計算用時，避免因畫面更新頻率而產生偏差。關閉視窗時，進行中的計時會先暫停並存檔。
 
-## 默认快捷键
+## 預設快速鍵
 
-| 快捷键 | 作用 |
+| 快速鍵 | 用途 |
 |--------|------|
-| `Ctrl+Shift+N` | 新建文字便签 |
-| `Ctrl+Shift+V` | 用剪贴板内容创建便签 |
-| `Ctrl+Shift+Q` | 唤出快速记录栏（回车存为便签） |
-| `Ctrl+Shift+P` | 番茄钟：前台时收起，否则唤起 / 置前 |
+| `Ctrl+Shift+N` | 新增文字便條 |
+| `Ctrl+Shift+V` | 使用剪貼簿內容建立便條 |
+| `Ctrl+Shift+Q` | 開啟快速輸入欄（按 Enter 儲存為便條） |
+| `Ctrl+Shift+P` | 切換番茄鐘視窗 |
 
-全部可在 **设置 → 快捷键** 中修改；注册失败时会提示冲突（例如被其它软件占用），换一组即可。
+可在 **設定 → 快速鍵** 修改。若註冊失敗，程式會提示衝突，例如快速鍵已被其他軟件使用。
 
-## 安装
+## 安裝
 
-从 [GitHub Releases](https://github.com/AntonStar1A1/sticky-notes/releases) 下载最新版本：
+從 [GitHub Releases](https://github.com/AntonStar1A1/sticky-notes/releases) 下載最新版本：
 
-| 文件 | 说明 |
+| 檔案 | 說明 |
 |------|------|
-| `Sticky.Notes_<版本>_x64-setup.exe` | NSIS 安装程序，推荐；支持应用内自动更新 |
-| `Sticky.Notes_<版本>_x64_en-US.msi` | MSI 安装包，适合批量部署 |
-| `Sticky.Notes_<版本>_x64_portable.zip` | 便携免安装版，解压即用，数据存在 exe 旁 |
+| `Sticky.Notes_<版本>_x64-setup.exe` | NSIS 安裝程式；支援應用程式內自動更新 |
+| `Sticky.Notes_<版本>_x64_en-US.msi` | MSI 安裝套件，適合批量部署 |
+| `Sticky.Notes_<版本>_x64_portable.zip` | 免安裝便攜版，解壓後即可使用，資料儲存在執行檔旁 |
 
-> 自动更新走 `releases/latest/download/latest.json`，只认签名安装包。手动覆盖安装同样是安全的，配置与数据不会丢。
+> 自動更新使用 `releases/latest/download/latest.json`，並驗證安裝套件的簽名。
 
-### 数据存放位置
+### 資料儲存位置
 
-| 形态 | 路径 |
+| 版本 | 路徑 |
 |------|------|
-| 安装版 | `%APPDATA%\com.stickynotes.app\sticky_notes.db` |
-| 便携版 | `exe 同级目录\data\sticky_notes.db`（需要同目录存在空的 `portable.txt` 标记文件） |
+| 安裝版 | `%APPDATA%\com.stickynotes.app\sticky_notes.db` |
+| 便攜版 | `exe 同層目錄\data\sticky_notes.db`（同層目錄須有空的 `portable.txt` 標記檔） |
 
-升级前建议先在工具栏「导出全部」做一次备份。
+建議升級前使用工具列的「匯出全部」備份。
 
-## 技术栈
+## 技術堆疊
 
-| 层级 | 技术 |
+| 層級 | 技術 |
 |------|------|
-| 前端 | React 19 · TypeScript · Vite · Lucide Icons |
-| 后端 | Tauri 2 · Rust · SQLite（rusqlite，WAL 关闭、单连接串行） |
-| 更新 | tauri-plugin-updater（minisign 签名 + `latest.json` 清单） |
-| 构建 | NSIS / MSI 安装包 · 便携 zip |
+| 前端 | React 19 · TypeScript · Vite · Lucide Icons · perfect-freehand |
+| 後端 | Tauri 2 · Rust · SQLite（rusqlite） |
+| 更新 | tauri-plugin-updater（minisign 簽名及 `latest.json` 清單） |
+| 打包 | NSIS／MSI 安裝套件及便攜版 zip |
 
-## 开发
+## 開發
 
-### 环境要求
+### 環境要求
 
-- Windows 10 / 11（WebView2 运行时由系统自带或随安装包安装）
-- [Node.js](https://nodejs.org/) >= 18
-- [Rust](https://www.rust-lang.org/tools/install)（stable）
-- [Tauri 2 前置依赖](https://v2.tauri.app/start/prerequisites/)
+- Windows 10／11、WebView2 執行環境及 [Tauri 2 開發先決條件](https://v2.tauri.app/start/prerequisites/)。
+- [Node.js](https://nodejs.org/) 20.19 以上的 20.x 版本，或 22.12 以上版本（Vite 8 要求）。
+- [Rust](https://www.rust-lang.org/tools/install) stable 工具鏈。
 
-### 常用命令
+### 常用指令
 
-```bash
-npm install          # 安装依赖
-npm run tauri dev    # 开发：前端热更新 + Tauri 窗口
-npm run build        # 仅构建前端（tsc -b && vite build）
-npm run tauri build  # 构建 NSIS + MSI 安装包
-npm run lint         # oxlint 静态检查
+```powershell
+npm install          # 安裝依賴
+npm run tauri dev    # 開發：前端熱更新及 Tauri 視窗
+npm run build        # 只建置前端（tsc -b 及 vite build）
+npm run tauri build  # 建置 NSIS 及 MSI 安裝套件
+npm run lint         # 執行 oxlint 靜態檢查
 ```
 
-Rust 侧单测（数据库迁移、便签生命周期、番茄钟折算等 22 项）：
+開發伺服器使用 `http://localhost:1420`。若連接埠已被佔用，Vite 會顯示錯誤並停止，不會自動切換連接埠。
 
-```bash
-cd src-tauri
-cargo test --offline
+執行 Rust 單元測試及前端回歸測試：
+
+```powershell
+cargo test --offline --manifest-path src-tauri\Cargo.toml
+node --test tests\i18n.test.cjs tests\fileDrop.test.cjs
 ```
 
-### 发布新版本
+更多使用及開發細節，請參閱 [繁體中文專案指南](PROJECT_GUIDE.zh-HK.md)及[英文專案指南](PROJECT_GUIDE.md)。
 
-1. **同步版本号** —— `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`（自动更新按 Cargo.toml 的版本判断）
-2. **构建** `npm run tauri build`，产物在 `src-tauri/target/release/bundle/`
-3. **整理资产** —— 安装包改名为 `Sticky.Notes_<版本>_x64-*.exe/.msi`；便携版用 `sticky-notes.exe` + 空 `portable.txt` 打成 zip
-4. **签名 NSIS 安装包**（密钥在 `~/.tauri/sticky-notes.key`）
+### 發佈新版本
+
+1. **同步版本號**：更新 `package.json`、`src-tauri/tauri.conf.json` 及 `src-tauri/Cargo.toml`。
+2. **建置**：執行 `npm run tauri build`，產物位於 `src-tauri/target/release/bundle/`。
+3. **整理發佈檔案**：將安裝套件命名為 `Sticky.Notes_<版本>_x64-*.exe/.msi`；便攜版以 `sticky-notes.exe` 及空的 `portable.txt` 打包為 zip。
+4. **簽署 NSIS 安裝套件**（金鑰位於 `~/.tauri/sticky-notes.key`）：
 
    ```bash
    node node_modules/@tauri-apps/cli/tauri.js signer sign \
      -f ~/.tauri/sticky-notes.key \
-     -p '<密钥口令>' \
+     -p '<金鑰密碼>' \
      'Sticky.Notes_<版本>_x64-setup.exe'
    ```
 
-5. **生成 `latest.json`**（`signature` 直接取 `.sig` 文件内容）
+5. **產生 `latest.json`**（`signature` 使用 `.sig` 檔案的內容）：
 
    ```json
    {
      "version": "<版本>",
-     "notes": "本次更新说明",
+     "notes": "本次更新說明",
      "pub_date": "2026-11-22T05:25:44.829Z",
      "platforms": {
        "windows-x86_64": {
-         "signature": "<.sig 文件内容>",
-         "url": "https://github.com/AntonStar1A1/sticky-notes/releases/download/v<版本>/<安装包文件名>"
+         "signature": "<.sig 檔案內容>",
+         "url": "https://github.com/AntonStar1A1/sticky-notes/releases/download/v<版本>/<安裝套件檔名>"
        }
      }
    }
    ```
 
-6. **创建 Release**（tag 用 `v<版本>`，四个资产一起上传）
+6. **建立 Release**：使用 `v<版本>` 標籤，並上傳四個發佈檔案。
 
    ```bash
    gh release create v<版本> --latest --title "Sticky Notes v<版本>" \
@@ -189,50 +195,51 @@ cargo test --offline
      latest.json
    ```
 
-7. **自检** —— `releases/latest/download/latest.json` 能取到新版本；用内置公钥验证 `.sig` 通过；确认 `/releases/latest` 已指向新 tag
+7. **檢查**：確認 `releases/latest/download/latest.json` 包含新版本、內置公鑰可驗證 `.sig`，以及 `/releases/latest` 已指向新標籤。
 
 > [!WARNING]
-> 签名密钥一旦更换，旧版本内置的公钥无法验证新签名，已安装的旧版本必须手动安装一次（v0.1.3 → v0.1.4 就是这样），之后的版本恢复正常自动更新。
+> 更換簽名金鑰後，舊版本內置的公鑰無法驗證新簽名。已安裝舊版本的使用者須手動安裝一次，之後才能恢復自動更新。
 
-## 项目结构
+## 專案結構
 
-```
+```text
 Sticky_notes/
-├── index.html / note.html / capture.html / pomodoro.html   # 四个窗口入口
+├── index.html / note.html / capture.html / pomodoro.html   # 四個視窗入口
 ├── src/
-│   ├── App.tsx             # 管理台（分组、搜索、时间轴、回收站、设置）
-│   ├── NoteApp.tsx         # 便签窗口（文本 / 待办 / 附件）
-│   ├── CaptureApp.tsx      # 快速记录栏
-│   ├── PomodoroApp.tsx     # 番茄钟窗口
-│   ├── components/         # UI 组件（含 pomodoro/ 子目录）
-│   ├── hooks/              # usePomodoro 计时引擎、useEdgeDock 边缘吸附等
-│   ├── pomodoro/           # 番茄钟数据接口、格式化、偏好、提示音
-│   └── types.ts            # 前后端共享类型
+│   ├── App.tsx             # 管理器（分類、搜尋、時間軸、回收桶、設定）
+│   ├── NoteApp.tsx         # 便條視窗（文字、待辦事項、附件）
+│   ├── CaptureApp.tsx      # 快速輸入欄
+│   ├── PomodoroApp.tsx     # 番茄鐘視窗
+│   ├── components/         # UI 元件（包括 pomodoro/ 子目錄）
+│   ├── hooks/              # 計時引擎、邊緣吸附等 hooks
+│   ├── pomodoro/           # 番茄鐘資料介面、格式、偏好設定及提示音
+│   ├── i18n/               # 英文及香港繁體中文文字
+│   └── types.ts            # 與後端資料對應的前端型別
 ├── src-tauri/
-│   ├── src/main.rs         # Tauri 入口、命令注册、窗口与托盘
-│   ├── src/db.rs           # SQLite 建表、迁移与所有数据操作
-│   ├── capabilities/       # 窗口 ACL 权限（新增窗口记得加进来）
-│   ├── tauri.conf.json     # 打包与更新配置
+│   ├── src/main.rs         # Tauri 入口、指令、視窗及系統匣
+│   ├── src/db.rs           # SQLite 資料表、遷移及資料操作
+│   ├── capabilities/       # 視窗 ACL 權限
+│   ├── tauri.conf.json     # 打包及更新設定
 │   └── Cargo.toml
-├── screenshots/            # README 用截图
-├── design-preview/         # 静态设计预览页
+├── screenshots/            # README 截圖
+├── design-preview/         # 靜態設計預覽頁
 └── package.json
 ```
 
-## 常见问题
+## 常見問題
 
-**检查更新失败？** 更新清单地址是 GitHub Releases，网络受限时会超时；挂代理后重试，或直接下载新版本覆盖安装。
+**檢查更新失敗？** 更新清單位於 GitHub Releases；網絡受限時可能逾時。可檢查網絡連線後重試，或下載新版本安裝。
 
-**便携版数据在哪？** 便携版把数据放在 exe 同级的 `data\` 目录，需要同目录存在空文件 `portable.txt` 才会启用便携模式，否则仍写 `%APPDATA%`。
+**便攜版資料在哪裏？** 資料儲存在執行檔同層的 `data\` 目錄。必須在同層放置空的 `portable.txt` 才會啟用便攜模式，否則會使用 `%APPDATA%`。
 
-**忘记隐私分类密码？** 设置 → 安全 → 忘记密码，答对创建时设置的两个安全问题即可重置。
+**忘記私人分類密碼？** 前往設定中的安全選項，使用建立密碼時設定的兩個安全問題重設。
 
-**新增窗口后按钮点不动？** 很可能是忘了在 `src-tauri/capabilities/default.json` 的 `windows` 里登记新窗口标签——窗口 API 会被权限系统拒绝（v0.1.5 的番茄钟就踩过这个坑，v0.1.6 已修复）。
+**新增視窗後按鈕無反應？** 檢查是否已在 `src-tauri/capabilities/default.json` 的 `windows` 中登記新視窗標籤；否則權限系統可能拒絕視窗 API。
 
-## 更新日志
+## 更新日誌
 
-见 [CHANGELOG.md](CHANGELOG.md)。
+請參閱 [CHANGELOG.md](CHANGELOG.md)。
 
-## License
+## 授權
 
 [MIT](LICENSE)
