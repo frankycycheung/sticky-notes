@@ -82,6 +82,7 @@ node --test tests\i18n.test.cjs
 node --test tests\fileDrop.test.cjs
 npm run tauri dev
 npm run tauri build
+npm run tauri:portable
 cargo test --offline --manifest-path src-tauri/Cargo.toml
 ```
 
