@@ -18,6 +18,7 @@ import LapList from './components/pomodoro/LapList'
 import HistoryPanel from './components/pomodoro/HistoryPanel'
 import TomatoMark from './components/pomodoro/TomatoMark'
 import './PomodoroApp.css'
+import { t, useLocale } from './i18n'
 
 loadTheme()
 
@@ -31,13 +32,14 @@ const PRESETS = [5, 15, 25, 45, 60]
 
 /** 窗口操作失败不能静默吞掉:ACL 缺权限时(如把新窗口漏在 capabilities 之外)会走到这里 */
 const logWindowError = (action: string) => (e: unknown) => {
-  console.error(`番茄钟窗口操作失败(${action}):`, e)
+  console.error(`Could not perform Pomodoro window action (${action}):`, e)
 }
 
 type View = 'timer' | 'history'
 
 /** 独立窗口的番茄钟:正计时 / 倒计时 + 打点记录节点 + 历史归档 */
 function PomodoroApp() {
+  useLocale()
   const prefsRef = useRef(loadPrefs())
   const initialPrefs = prefsRef.current
 
@@ -77,7 +79,7 @@ function PomodoroApp() {
       setHistory(list)
       setStats(summary)
     } catch (e) {
-      console.error('加载番茄钟历史失败:', e)
+      console.error('Could not load Pomodoro history:', e)
     } finally {
       setHistoryLoading(false)
     }
@@ -96,8 +98,8 @@ function PomodoroApp() {
         setHistory((prev) => prev.filter((s) => s.id !== id))
         setStats(await pomo.stats())
       } catch (e) {
-        console.error('删除记录失败:', e)
-        showToast('删除失败')
+        console.error('Could not delete session:', e)
+        showToast(t("deleteFailed"))
       }
     },
     [showToast],
@@ -180,7 +182,7 @@ function PomodoroApp() {
    *  命令万一失败,再退回窗口 API(close → hide),保证「×」在任何配置下都能收场。 */
   const closeSelf = useCallback(() => {
     void pomo.close().catch(async (err) => {
-      console.error('关闭番茄钟失败,回退到窗口 API:', err)
+      console.error('Could not close Pomodoro; using window API:', err)
       try {
         await win?.close()
       } catch {
@@ -213,17 +215,17 @@ function PomodoroApp() {
     async (completed: boolean) => {
       const info = await finish({ completed })
       if (!info) {
-        showToast('已重置计时')
+        showToast(t("resetTimer"))
         return
       }
       if (!info.saved) {
-        showToast('时长过短且没有节点,未记录')
+        showToast(t("sessionTooShortAndHasNoLapsNotSaved"))
         return
       }
       showToast(
         completed
-          ? `倒计时完成 🍅 ${fmtSpan(info.elapsedMs)} · ${info.laps} 个节点`
-          : `已记录 ${fmtSpan(info.elapsedMs)} · ${info.laps} 个节点`,
+          ? t("countdownFinished01Laps2", String(fmtSpan(info.elapsedMs)), String(info.laps))
+          : t("sessionSaved01Laps2", String(fmtSpan(info.elapsedMs)), String(info.laps)),
       )
       void refreshHistory()
     },
@@ -250,7 +252,7 @@ function PomodoroApp() {
     }
     setConfirmReset(false)
     await reset()
-    showToast('已重置计时')
+    showToast(t("resetTimer"))
   }, [confirmReset, reset, showToast])
 
   useEffect(() => {
@@ -318,9 +320,9 @@ function PomodoroApp() {
     [mode, displayMs],
   )
 
-  const phaseText = phase === 'running' ? '计时中' : phase === 'paused' ? '已暂停' : '待开始'
-  const primaryLabel = phase === 'running' ? '暂停' : phase === 'paused' ? '继续' : '开始'
-  const modeText = mode === 'down' ? `倒计时 · ${Math.round(targetMs / MINUTE)} 分钟` : '正计时'
+  const phaseText = phase === 'running' ? t("running") : phase === 'paused' ? t("paused") : t("notStarted")
+  const primaryLabel = phase === 'running' ? t("pause") : phase === 'paused' ? t("resume") : t("start")
+  const modeText = mode === 'down' ? t("countdown0Min2", String(Math.round(targetMs / MINUTE))) : t("stopwatch")
   const hasSession = sessionId !== null || elapsedMs > 0 || laps.length > 0
 
   const rootClass = `pomo-root${mini ? ' mini' : ''}${running ? ' running' : ''}${phase === 'paused' ? ' paused' : ''}`
@@ -328,7 +330,7 @@ function PomodoroApp() {
   if (!ready) {
     return (
       <div className="pomo-root">
-        <div className="pomo-boot">载入中…</div>
+        <div className="pomo-boot">{t("loading")}</div>
       </div>
     )
   }
@@ -342,15 +344,15 @@ function PomodoroApp() {
       >
         <span className="pomo-brand" data-tauri-drag-region>
           <TomatoMark size={13} />
-          <span data-tauri-drag-region>番茄钟</span>
+          <span data-tauri-drag-region>{t("pomodoro")}</span>
         </span>
-        <span className="pomo-now" title="当前时间">{fmtClock(now)}</span>
+        <span className="pomo-now" title={t("currentTime")}>{fmtClock(now)}</span>
         <div className="pomo-win">
           <button
             type="button"
             className={`pomo-win-btn ${pinned ? 'on' : ''}`}
             onClick={togglePin}
-            title={pinned ? '取消置顶' : '置顶'}
+            title={pinned ? t("unpin") : t("keepOnTop")}
           >
             <Pin size={12} />
           </button>
@@ -358,7 +360,7 @@ function PomodoroApp() {
             type="button"
             className="pomo-win-btn"
             onClick={() => applyMini(!mini)}
-            title={mini ? '展开' : '迷你模式'}
+            title={mini ? t("expand") : t("miniMode")}
           >
             {mini ? <Maximize2 size={12} /> : <Minimize2 size={12} />}
           </button>
@@ -366,7 +368,7 @@ function PomodoroApp() {
             type="button"
             className="pomo-win-btn"
             onClick={() => void win?.minimize().catch(logWindowError('minimize'))}
-            title="最小化(计时继续)"
+            title={t("minimizeTimerContinues")}
           >
             <Minus size={12} />
           </button>
@@ -374,7 +376,7 @@ function PomodoroApp() {
             type="button"
             className="pomo-win-btn close"
             onClick={closeSelf}
-            title="关闭窗口(进行中的计时会暂停存档)"
+            title={t("closeWindowRunningTimerIsSavedAsPaused")}
           >
             <X size={12} />
           </button>
@@ -396,7 +398,7 @@ function PomodoroApp() {
             <TimerRing progress={progress} phase={phase} size={mini ? 74 : 196}>
               <span className={`pomo-digits${mini ? ' compact' : ''}`}>{digits}</span>
               {!mini && <span className="pomo-phase">{phaseText}</span>}
-              {mini && <span className="pomo-phase">{mode === 'down' ? '倒计时' : '正计时'}</span>}
+              {mini && <span className="pomo-phase">{mode === 'down' ? t("countdown") : t("stopwatch")}</span>}
             </TimerRing>
 
             {mini ? (
@@ -414,7 +416,7 @@ function PomodoroApp() {
                   className="pomo-mini-btn"
                   onClick={() => void addLap()}
                   disabled={phase === 'idle'}
-                  title="打点"
+                  title={t("lap")}
                 >
                   <Flag size={14} />
                 </button>
@@ -423,7 +425,7 @@ function PomodoroApp() {
                   className="pomo-mini-btn"
                   onClick={() => void handleFinish(false)}
                   disabled={phase === 'idle'}
-                  title="结束并记录"
+                  title={t("finishAndSave")}
                 >
                   <Square size={13} />
                 </button>
@@ -440,7 +442,7 @@ function PomodoroApp() {
                 {startedAtMs !== null && (
                   <>
                     <span className="pomo-date-sep">·</span>
-                    <span>始于 {fmtClock(startedAtMs).slice(0, 5)}</span>
+                    <span>{t("started")}{fmtClock(startedAtMs).slice(0, 5)}</span>
                   </>
                 )}
               </div>
@@ -453,9 +455,9 @@ function PomodoroApp() {
                     className={`pomo-mode ${mode === m ? 'active' : ''}`}
                     onClick={() => setMode(m)}
                     disabled={phase !== 'idle'}
-                    title={phase === 'idle' ? undefined : '计时中不可切换模式,先结束或重置'}
+                    title={phase === 'idle' ? undefined : t("timerModeCannotBeChangedWhileRunningFinishOrResetFirst")}
                   >
-                    {m === 'up' ? '正计时' : '倒计时'}
+                    {m === 'up' ? t("stopwatch") : t("countdown")}
                   </button>
                 ))}
               </div>
@@ -471,7 +473,7 @@ function PomodoroApp() {
                       disabled={phase !== 'idle'}
                     >
                       {minutes}
-                      <span>分</span>
+                      <span>{t("min")}</span>
                     </button>
                   ))}
                 </div>
@@ -489,27 +491,27 @@ function PomodoroApp() {
                   className="pomo-btn"
                   onClick={() => void addLap()}
                   disabled={phase === 'idle'}
-                  title="打点:记录这一段用了多久(快捷键 L)"
+                  title={t("recordTheSegmentDurationShortcutL")}
                 >
                   <Flag size={12} />
-                  <span>打点</span>
+                  <span>{t("lap")}</span>
                 </button>
                 <button
                   type="button"
                   className="pomo-btn"
                   onClick={() => void handleFinish(false)}
                   disabled={phase === 'idle'}
-                  title="结束并归档这次计时"
+                  title={t("finishAndArchiveThisSession")}
                 >
                   <Square size={11} />
-                  <span>结束</span>
+                  <span>{t("finish")}</span>
                 </button>
                 <button
                   type="button"
                   className={`pomo-icon-btn ${confirmReset ? 'confirm' : ''}`}
                   onClick={() => void handleReset()}
                   disabled={!hasSession}
-                  title={confirmReset ? '再点一次确认重置' : '重置(丢弃这次计时)'}
+                  title={confirmReset ? t("clickAgainToConfirmReset") : t("resetDiscardThisSession")}
                 >
                   <RotateCcw size={12} />
                 </button>
@@ -518,17 +520,16 @@ function PomodoroApp() {
               <div className="pomo-laps">
                 <div className="pomo-laps-head">
                   <span>
-                    节点 <b>{laps.length}</b>
+                    {t("laps2")}<b>{laps.length}</b>
                     {phase !== 'idle' && (
-                      <span className="pomo-laps-pending"> +1 {phase === 'running' ? '计时中' : '已暂停'}</span>
+                      <span className="pomo-laps-pending"> +1 {phase === 'running' ? t("running") : t("paused")}</span>
                     )}
                   </span>
-                  <span className="pomo-laps-sum">累计 {fmtSpan(elapsedMs)}</span>
+                  <span className="pomo-laps-sum">{t("total2")}{fmtSpan(elapsedMs)}</span>
                 </div>
                 {phase === 'idle' && laps.length === 0 ? (
                   <div className="pomo-laps-empty">
-                    开始计时后,按「打点」把过程切成节点
-                    <span>每个节点会记录段内用时与打点时刻</span>
+                    {t("startTheTimerThenUseLapToDivideTheSessionIntoSegments")}<span>{t("eachLapRecordsItsDurationAndTime")}</span>
                   </div>
                 ) : (
                   <LapList
@@ -543,7 +544,7 @@ function PomodoroApp() {
 
               <footer className="pomo-foot">
                 <span className="pomo-foot-stats">
-                  今日 {fmtHuman(stats?.today_ms ?? 0)} · 番茄 {stats?.today_completed ?? 0} · 节点{' '}
+                  {t("today")}{fmtHuman(stats?.today_ms ?? 0)} {t("sessions")}{stats?.today_completed ?? 0} {t("laps")}{' '}
                   {stats?.today_laps ?? 0}
                 </span>
                 <button
@@ -555,8 +556,7 @@ function PomodoroApp() {
                   }}
                 >
                   <History size={11} />
-                  历史
-                </button>
+                  {t("history")}</button>
               </footer>
             </>
           )}

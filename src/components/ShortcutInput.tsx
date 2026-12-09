@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 
 /**
@@ -55,9 +56,9 @@ export function ShortcutInput({
         onFocus?.()
         setRecording(true)
       }}
-      title="点击后按下新的快捷键组合,Esc 取消"
+      title={t("clickThenPressAShortcutEscCancels")}
     >
-      {recording ? '请按键…' : value}
+      {recording ? t("pressAKeyCombination") : value}
     </button>
   )
 }

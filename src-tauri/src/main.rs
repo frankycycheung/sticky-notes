@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use tauri::{Manager, Emitter};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::MenuItem;
 use tauri::tray::{TrayIconBuilder, TrayIconEvent, MouseButton, MouseButtonState};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_dialog::DialogExt;
@@ -73,6 +73,40 @@ fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     resolve_data_dir(exe_dir.as_deref(), &app.path().app_data_dir().unwrap())
 }
 
+fn build_tray_menu(app: &tauri::AppHandle, locale: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let labels = if locale == "zh-HK" {
+        ["顯示管理器", "新增文字便條", "新增待辦事項", "快速記錄", "番茄鐘", "結束"]
+    } else {
+        ["Show manager", "New text note", "New checklist", "Quick capture", "Pomodoro", "Quit"]
+    };
+    let show_item = MenuItem::with_id(app, "show", labels[0], true, None::<&str>)?;
+    let new_text_item = MenuItem::with_id(app, "new_text", labels[1], true, None::<&str>)?;
+    let new_todo_item = MenuItem::with_id(app, "new_todo", labels[2], true, None::<&str>)?;
+    let capture_item = MenuItem::with_id(app, "capture", labels[3], true, None::<&str>)?;
+    let pomodoro_item = MenuItem::with_id(app, "pomodoro", labels[4], true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", labels[5], true, None::<&str>)?;
+    tauri::menu::Menu::with_items(
+        app,
+        &[&show_item, &new_text_item, &new_todo_item, &capture_item, &pomodoro_item, &quit_item],
+    )
+}
+
+#[tauri::command]
+fn set_locale(app: tauri::AppHandle, state: tauri::State<AppState>, locale: String) -> Result<(), String> {
+    if locale != "en" && locale != "zh-HK" {
+        return Err(format!("Unsupported locale: {locale}"));
+    }
+    {
+        let conn = state.db.0.lock().map_err(|e| e.to_string())?;
+        db::set_meta(&conn, "locale", &locale).map_err(|e| e.to_string())?;
+    }
+    let menu = build_tray_menu(&app, &locale).map_err(|e| e.to_string())?;
+    if let Some(tray) = app.tray_by_id("sticky-notes") {
+        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+    }
+    app.emit("locale-changed", locale).map_err(|e| e.to_string())
+}
+
 // ============ 时间轴 / 离线队列 辅助 ============
 
 fn log_timeline_in(conn: &Connection, device_id: &str, entry: db::TimelineEntry) {
@@ -122,6 +156,13 @@ fn base_note(title: &str, note_type: &str, category_id: Option<i64>) -> db::Note
         uuid: String::new(),
         title: title.to_string(),
         content: String::new(),
+        rich_content: String::new(),
+        font_family: "Segoe UI".to_string(),
+        font_size: 16,
+        text_color: "#202124".to_string(),
+        paper_color: "#FFF2B2".to_string(),
+        priority: 2,
+        ink_strokes: "[]".to_string(),
         note_type: note_type.to_string(),
         category_id,
         x: 0.0,
@@ -150,9 +191,14 @@ fn first_line_title(text: &str) -> String {
 /// 新建便签共享逻辑:command / 托盘 / 全局快捷键 / 闪电捕获 多路复用。
 fn create_note(app: &tauri::AppHandle, note: db::Note, open_window: bool) -> Result<db::Note, String> {
     let state = app.state::<AppState>();
+    let zh_hk = if open_window {
+        db::get_meta(&state.db.0.lock().unwrap(), "locale").map_err(|e| e.to_string())?.as_deref() == Some("zh-HK")
+    } else {
+        false
+    };
     let mut note = db::add_note(&state.db.0.lock().unwrap(), &note).map_err(|e| e.to_string())?;
     if open_window {
-        let window = create_note_window(app, &note).map_err(|e| e.to_string())?;
+        let window = create_note_window(app, &note, zh_hk).map_err(|e| e.to_string())?;
         if let Ok(pos) = window.outer_position() {
             let scale = window.scale_factor().unwrap_or(1.0);
             let logical = pos.to_logical::<f64>(scale);
@@ -222,7 +268,7 @@ fn top_center_position(app: &tauri::AppHandle, w: f64) -> (f64, f64) {
     (x, mpos.y + 40.0)
 }
 
-fn create_note_window(app: &tauri::AppHandle, note: &db::Note) -> tauri::Result<tauri::WebviewWindow> {
+fn create_note_window(app: &tauri::AppHandle, note: &db::Note, zh_hk: bool) -> tauri::Result<tauri::WebviewWindow> {
     let label = format!("note-{}", note.id);
     if let Some(w) = app.get_webview_window(&label) {
         return Ok(w);
@@ -233,11 +279,12 @@ fn create_note_window(app: &tauri::AppHandle, note: &db::Note) -> tauri::Result<
         &label,
         tauri::WebviewUrl::App(format!("note.html?id={}", note.id).into()),
     )
-    .title("便签")
+    .title(if zh_hk { "便條" } else { "Sticky note" })
     .inner_size(note.width, note.height)
     .position(x, y)
     .decorations(false)
     .transparent(true)
+    .shadow(false)
     .always_on_top(note.is_pinned)
     // 文件拖放:tauri 2.11 会自动把 Drop 事件(含路径)转发为前端 tauri://drag-drop 事件,
     // 无需 Rust 侧配置;NoteApp 监听该事件添加附件。
@@ -416,6 +463,117 @@ fn set_note_color(app: tauri::AppHandle, state: tauri::State<AppState>, id: i64,
 fn set_note_style(app: tauri::AppHandle, state: tauri::State<AppState>, id: i64, style: String) -> Result<(), String> {
     let conn = state.db.0.lock().unwrap();
     db::set_note_style(&conn, id, &style).map_err(|e| e.to_string())?;
+    mark_unsynced(&conn, "notes", id);
+    drop(conn);
+    queue_change(&app, "note", id, "update");
+    let _ = app.emit("notes-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn set_note_priority(app: tauri::AppHandle, state: tauri::State<AppState>, id: i64, priority: i64) -> Result<(), String> {
+    if !(1..=3).contains(&priority) {
+        return Err("Priority must be between 1 and 3".to_string());
+    }
+    let conn = state.db.0.lock().unwrap();
+    db::set_note_priority(&conn, id, priority).map_err(|e| e.to_string())?;
+    mark_unsynced(&conn, "notes", id);
+    drop(conn);
+    queue_change(&app, "note", id, "update");
+    let _ = app.emit("notes-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn set_note_typography(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    id: i64,
+    font_family: String,
+    font_size: i64,
+    text_color: String,
+) -> Result<(), String> {
+    const FONTS: [&str; 4] = ["Microsoft JhengHei", "Noto Sans TC", "Consolas", "Segoe UI"];
+    if !FONTS.contains(&font_family.as_str()) {
+        return Err("Unsupported font family".to_string());
+    }
+    if !(12..=32).contains(&font_size) {
+        return Err("Font size must be between 12 and 32".to_string());
+    }
+    if !is_hex_color(&text_color) {
+        return Err("Text color must be a six-digit hex color".to_string());
+    }
+    let conn = state.db.0.lock().unwrap();
+    db::set_note_typography(&conn, id, &font_family, font_size, &text_color).map_err(|e| e.to_string())?;
+    mark_unsynced(&conn, "notes", id);
+    drop(conn);
+    queue_change(&app, "note", id, "update");
+    let _ = app.emit("notes-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn set_note_paper_color(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    id: i64,
+    paper_color: String,
+) -> Result<(), String> {
+    if !is_hex_color(&paper_color) {
+        return Err("Paper color must be a six-digit hex color".to_string());
+    }
+    let conn = state.db.0.lock().unwrap();
+    db::set_note_paper_color(&conn, id, &paper_color).map_err(|e| e.to_string())?;
+    mark_unsynced(&conn, "notes", id);
+    drop(conn);
+    queue_change(&app, "note", id, "update");
+    let _ = app.emit("notes-updated", ());
+    Ok(())
+}
+
+fn is_hex_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[tauri::command]
+fn set_note_ink_strokes(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    id: i64,
+    strokes: String,
+) -> Result<(), String> {
+    if strokes.len() > 1_048_576 {
+        return Err("Drawing data exceeds the 1 MiB limit".to_string());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(&strokes).map_err(|e| e.to_string())?;
+    let Some(stroke_list) = parsed.as_array() else {
+        return Err("Drawing data must be an array".to_string());
+    };
+    if stroke_list.len() > 1000 {
+        return Err("Drawing contains too many strokes".to_string());
+    }
+    for stroke in stroke_list {
+        let Some(points) = stroke.get("points").and_then(serde_json::Value::as_array) else {
+            return Err("Each stroke must contain points".to_string());
+        };
+        if points.len() > 10_000 {
+            return Err("A stroke contains too many points".to_string());
+        }
+        for point in points {
+            let Some(coords) = point.as_array() else {
+                return Err("Stroke points must be coordinate pairs".to_string());
+            };
+            if coords.len() != 2 || coords.iter().any(|coord| {
+                coord.as_f64().map_or(true, |number| !number.is_finite() || !(0.0..=1.0).contains(&number))
+            }) {
+                return Err("Stroke coordinates must be normalized between 0 and 1".to_string());
+            }
+        }
+    }
+    let conn = state.db.0.lock().unwrap();
+    db::set_note_ink_strokes(&conn, id, &strokes).map_err(|e| e.to_string())?;
     mark_unsynced(&conn, "notes", id);
     drop(conn);
     queue_change(&app, "note", id, "update");
@@ -638,7 +796,8 @@ async fn open_note(app: tauri::AppHandle, id: i64) -> Result<(), String> {
     }
     let label = format!("note-{}", id);
     let is_new = app.get_webview_window(&label).is_none();
-    let window = create_note_window(&app, &note).map_err(|e| e.to_string())?;
+    let zh_hk = db::get_meta(&conn.db.0.lock().unwrap(), "locale").map_err(|e| e.to_string())?.as_deref() == Some("zh-HK");
+    let window = create_note_window(&app, &note, zh_hk).map_err(|e| e.to_string())?;
     let _ = window.show();
     let _ = window.set_focus();
     // show 在异步命令上下文中经主线程派发,管理器立即刷新可能读到「尚未可见」;
@@ -690,9 +849,66 @@ fn get_open_note_ids(app: tauri::AppHandle) -> Result<Vec<i64>, String> {
 }
 
 #[tauri::command]
+fn arrange_notes_by_priority(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+) -> Result<usize, String> {
+    let mut notes = {
+        let conn = state.db.0.lock().unwrap();
+        db::get_all_notes(&conn).map_err(|e| e.to_string())?
+    };
+    notes.sort_by(|a, b| {
+        a.priority
+            .cmp(&b.priority)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+
+    let monitor = app
+        .primary_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "No primary monitor is available".to_string())?;
+    let scale = monitor.scale_factor();
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let bounds = monitor.size().to_logical::<f64>(scale);
+    let left = origin.x + 12.0;
+    let top = origin.y + 12.0;
+    let bottom = origin.y + bounds.height - 12.0;
+    let mut column_right = origin.x + bounds.width - 12.0;
+    let mut column_width: f64 = 0.0;
+    let mut y = top;
+    let mut arranged = 0;
+
+    for note in notes {
+        let Some(window) = app.get_webview_window(&format!("note-{}", note.id)) else {
+            continue;
+        };
+        if !window.is_visible().map_err(|e| e.to_string())? {
+            continue;
+        }
+        let size = window.inner_size().map_err(|e| e.to_string())?;
+        let size = size.to_logical::<f64>(scale);
+        if y > top && y + size.height > bottom {
+            column_right -= column_width + 12.0;
+            column_width = 0.0;
+            y = top;
+        }
+        let x = (column_right - size.width).max(left);
+        window
+            .set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| e.to_string())?;
+        column_width = column_width.max(size.width);
+        y += size.height + 12.0;
+        arranged += 1;
+    }
+    Ok(arranged)
+}
+
+#[tauri::command]
 fn duplicate_note(app: tauri::AppHandle, state: tauri::State<AppState>, id: i64) -> Result<db::Note, String> {
     let conn = state.db.0.lock().unwrap();
-    let copy = db::duplicate_note(&conn, id).map_err(|e| e.to_string())?;
+    let locale = db::get_meta(&conn, "locale").map_err(|e| e.to_string())?;
+    let suffix = if locale.as_deref() == Some("zh-HK") { "副本" } else { "Copy" };
+    let copy = db::duplicate_note(&conn, id, suffix).map_err(|e| e.to_string())?;
     log_timeline_in(&conn, &state.device_id, db::TimelineEntry {
         id: db::new_uuid(),
         action: "create".to_string(),
@@ -799,10 +1015,152 @@ fn get_all_timeline(state: tauri::State<AppState>) -> Result<Vec<db::TimelineEnt
 
 // ============ commands: 附件 ============
 
+fn managed_image_path(root: &Path, relative_path: &str) -> Result<std::path::PathBuf, String> {
+    let relative = Path::new(relative_path);
+    let mut parts = relative.components();
+    if relative.is_absolute()
+        || !matches!(parts.next(), Some(std::path::Component::Normal(name)) if name.to_str() == Some("images"))
+        || !matches!(parts.next(), Some(std::path::Component::Normal(_)))
+        || parts.next().is_some()
+    {
+        return Err("Invalid managed image path".to_string());
+    }
+    let path = root.join(relative);
+    if path.extension().and_then(|value| value.to_str()) != Some("webp") {
+        return Err("Invalid managed image extension".to_string());
+    }
+    Ok(path)
+}
+
 #[tauri::command]
-fn get_attachments(state: tauri::State<AppState>, note_id: i64) -> Result<Vec<db::Attachment>, String> {
+fn get_attachments(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    note_id: i64,
+) -> Result<Vec<db::Attachment>, String> {
     let conn = state.db.0.lock().unwrap();
-    db::get_attachments(&conn, note_id).map_err(|e| e.to_string())
+    let mut attachments = db::get_attachments(&conn, note_id).map_err(|e| e.to_string())?;
+    let root = data_dir(&app);
+    for attachment in &mut attachments {
+        if attachment.managed {
+            let path = managed_image_path(&root, &attachment.file_path)?;
+            let images_root = root.join("images").canonicalize().map_err(|e| e.to_string())?;
+            let canonical_path = path.canonicalize().map_err(|e| e.to_string())?;
+            if !canonical_path.starts_with(&images_root) {
+                return Err("Managed image resolves outside the image directory".to_string());
+            }
+            app.asset_protocol_scope().allow_file(&canonical_path).map_err(|e| e.to_string())?;
+            attachment.file_path = canonical_path.to_string_lossy().to_string();
+        }
+    }
+    Ok(attachments)
+}
+
+#[derive(serde::Serialize)]
+struct ImageFileData {
+    file_name: String,
+    mime_type: String,
+    bytes: Vec<u8>,
+}
+
+#[tauri::command]
+fn read_image_file(path: String) -> Result<ImageFileData, String> {
+    const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+    let source = Path::new(&path);
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(|| "Image file extension is missing".to_string())?;
+    let mime_type = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => return Err("Unsupported image file type".to_string()),
+    };
+    let metadata = std::fs::metadata(source).map_err(|e| e.to_string())?;
+    if !metadata.is_file() || metadata.len() > MAX_SOURCE_BYTES {
+        return Err("Image file must be smaller than 32 MiB".to_string());
+    }
+    let bytes = std::fs::read(source).map_err(|e| e.to_string())?;
+    Ok(ImageFileData {
+        file_name: source
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        mime_type: mime_type.to_string(),
+        bytes,
+    })
+}
+
+#[tauri::command]
+fn save_image_attachment(
+    app: tauri::AppHandle,
+    state: tauri::State<AppState>,
+    note_id: i64,
+    file_name: String,
+    mime_type: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+    if mime_type != "image/webp"
+        || bytes.len() < 12
+        || bytes.len() > MAX_IMAGE_BYTES
+        || bytes.get(0..4) != Some(&b"RIFF"[..])
+        || bytes.get(8..12) != Some(&b"WEBP"[..])
+    {
+        return Err("Image data must be an optimized WebP smaller than 8 MiB".to_string());
+    }
+    if file_name.trim().is_empty() || file_name.len() > 255 {
+        return Err("Invalid image file name".to_string());
+    }
+
+    let root = data_dir(&app);
+    let image_dir = root.join("images");
+    std::fs::create_dir_all(&image_dir).map_err(|e| e.to_string())?;
+    let relative_path = format!("images/{}.webp", db::new_uuid());
+    let image_path = root.join(&relative_path);
+    std::fs::write(&image_path, &bytes).map_err(|e| e.to_string())?;
+    app.asset_protocol_scope().allow_file(&image_path).map_err(|e| {
+        let _ = std::fs::remove_file(&image_path);
+        e.to_string()
+    })?;
+
+    let conn = state.db.0.lock().unwrap();
+    let att = match db::add_managed_attachment(
+        &conn,
+        note_id,
+        file_name.trim(),
+        &relative_path,
+        bytes.len() as i64,
+        "webp",
+    ) {
+        Ok(att) => att,
+        Err(e) => {
+            let _ = std::fs::remove_file(&image_path);
+            return Err(e.to_string());
+        }
+    };
+    log_timeline_in(&conn, &state.device_id, db::TimelineEntry {
+        id: db::new_uuid(),
+        action: "attach".to_string(),
+        note_id: Some(note_id.to_string()),
+        note_title: db::get_note_by_id(&conn, note_id).ok().map(|note| note.title),
+        category_id: None,
+        category_name: None,
+        field_changes: None,
+        note_snapshot: None,
+        attachment_name: Some(file_name),
+        todo_content: None,
+        device_id: None,
+        created_at: String::new(),
+    });
+    drop(conn);
+    queue_change(&app, "attachment", att.id, "attach");
+    let _ = app.emit("notes-updated", ());
+    Ok(())
 }
 
 fn attach_path(app: &tauri::AppHandle, state: &tauri::State<AppState>, note_id: i64, path: &Path) -> Result<(), String> {
@@ -863,6 +1221,18 @@ fn delete_attachment(app: tauri::AppHandle, state: tauri::State<AppState>, id: i
     let conn = state.db.0.lock().unwrap();
     let removed = db::delete_attachment(&conn, id).map_err(|e| e.to_string())?;
     if let Some(att) = &removed {
+        if att.managed {
+            let root = data_dir(&app);
+            let path = managed_image_path(&root, &att.file_path)?;
+            if path.exists() {
+                let images_root = root.join("images").canonicalize().map_err(|e| e.to_string())?;
+                let canonical_path = path.canonicalize().map_err(|e| e.to_string())?;
+                if !canonical_path.starts_with(&images_root) {
+                    return Err("Managed image resolves outside the image directory".to_string());
+                }
+                std::fs::remove_file(canonical_path).map_err(|e| e.to_string())?;
+            }
+        }
         log_timeline_in(&conn, &state.device_id, db::TimelineEntry {
             id: db::new_uuid(),
             action: "detach".to_string(),
@@ -897,16 +1267,21 @@ fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
 
 // ============ commands: 导出 ============
 
-fn sanitize_filename(name: &str) -> String {
+fn sanitize_filename(name: &str, zh_hk: bool) -> String {
     let cleaned: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
     let cleaned = cleaned.trim().to_string();
-    if cleaned.is_empty() { "便签".to_string() } else { cleaned }
+    if cleaned.is_empty() { if zh_hk { "便條" } else { "Note" }.to_string() } else { cleaned }
 }
 
-fn note_to_txt(note: &db::Note, todos: &[db::TodoItem]) -> String {
-    let mut out = format!("{}\n创建时间: {}\n更新时间: {}\n\n{}\n", note.title, note.created_at, note.updated_at, note.content);
+fn note_to_txt(note: &db::Note, todos: &[db::TodoItem], zh_hk: bool) -> String {
+    let (created, updated, tasks) = if zh_hk {
+        ("建立時間", "更新時間", "待辦事項")
+    } else {
+        ("Created", "Updated", "Tasks")
+    };
+    let mut out = format!("{}\n{}: {}\n{}: {}\n\n{}\n", note.title, created, note.created_at, updated, note.updated_at, note.content);
     if !todos.is_empty() {
-        out.push_str("\n待办:\n");
+        out.push_str(&format!("\n{}:\n", tasks));
         for t in todos {
             out.push_str(&format!("  [{}] {}\n", if t.is_done { "x" } else { " " }, t.content));
         }
@@ -922,41 +1297,59 @@ fn csv_escape(s: &str) -> String {
     }
 }
 
+fn export_category_label(name: &str, zh_hk: bool) -> &str {
+    match (name, zh_hk) {
+        ("默认", false) => "Default",
+        ("工作", false) => "Work",
+        ("生活", false) => "Life",
+        ("学习", false) => "Study",
+        ("灵感", false) => "Inspiration",
+        ("隐私", false) => "Private category",
+        ("默认", true) => "預設",
+        ("学习", true) => "學習",
+        ("灵感", true) => "靈感",
+        ("隐私", true) => "私人分類",
+        _ => name,
+    }
+}
+
 #[tauri::command]
 async fn export_note(app: tauri::AppHandle, state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    let (note, todos) = {
+    let (note, todos, zh_hk) = {
         let conn = state.db.0.lock().unwrap();
         let n = db::get_note_by_id(&conn, id).map_err(|e| e.to_string())?;
         let all = db::get_all_todos(&conn).map_err(|e| e.to_string())?;
         let ts: Vec<db::TodoItem> = all.into_iter().filter(|t| t.note_id == id).collect();
-        (n, ts)
+        let zh_hk = db::get_meta(&conn, "locale").map_err(|e| e.to_string())?.as_deref() == Some("zh-HK");
+        (n, ts, zh_hk)
     };
     let (tx, rx) = mpsc::channel();
     app.dialog().file()
-        .set_file_name(format!("{}.txt", sanitize_filename(&note.title)))
-        .add_filter("文本文件", &["txt"])
+        .set_file_name(format!("{}.txt", sanitize_filename(&note.title, zh_hk)))
+        .add_filter(if zh_hk { "文字檔案" } else { "Text files" }, &["txt"])
         .save_file(move |p| { let _ = tx.send(p); });
     let picked = rx.recv().map_err(|_| "未选择保存位置".to_string())?;
     if let Some(path) = picked {
         let path = path.into_path().map_err(|e| e.to_string())?;
-        std::fs::write(&path, note_to_txt(&note, &todos)).map_err(|e| e.to_string())?;
+        std::fs::write(&path, note_to_txt(&note, &todos, zh_hk)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
 #[tauri::command]
 async fn export_all(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let (notes, categories, todos) = {
+    let (notes, categories, todos, zh_hk) = {
         let conn = state.db.0.lock().unwrap();
         (
             db::get_all_notes(&conn).map_err(|e| e.to_string())?,
             db::get_all_categories(&conn).map_err(|e| e.to_string())?,
             db::get_all_todos(&conn).map_err(|e| e.to_string())?,
+            db::get_meta(&conn, "locale").map_err(|e| e.to_string())?.as_deref() == Some("zh-HK"),
         )
     };
     let (tx, rx) = mpsc::channel();
     app.dialog().file()
-        .set_file_name("便签导出.json")
+        .set_file_name(if zh_hk { "便條匯出.json" } else { "sticky-notes-export.json" })
         .add_filter("JSON", &["json"])
         .add_filter("CSV", &["csv"])
         .save_file(move |p| { let _ = tx.send(p); });
@@ -964,15 +1357,19 @@ async fn export_all(app: tauri::AppHandle, state: tauri::State<'_, AppState>) ->
     if let Some(path) = picked {
         let path = path.into_path().map_err(|e| e.to_string())?;
         let content = if path.extension().and_then(|e| e.to_str()) == Some("csv") {
-            let mut csv = String::from("标题,内容,类型,分类,颜色,置顶,创建时间,更新时间,待办\n");
+            let mut csv = String::from(if zh_hk {
+                "標題,內容,類型,分類,顏色,置頂,建立時間,更新時間,待辦事項\n"
+            } else {
+                "Title,Content,Type,Category,Color,Pinned,Created,Updated,Tasks\n"
+            });
             for n in &notes {
                 let cat = n.category_id.and_then(|c| categories.iter().find(|x| x.id == c).map(|x| x.name.clone())).unwrap_or_default();
                 let ts: Vec<String> = todos.iter().filter(|t| t.note_id == n.id).map(|t| {
                     format!("[{}] {}", if t.is_done { "x" } else { " " }, t.content)
                 }).collect();
                 csv.push_str(&format!("{},{},{},{},{},{},{},{},{}\n",
-                    csv_escape(&n.title), csv_escape(&n.content), n.note_type, csv_escape(&cat),
-                    n.color, if n.is_pinned { "是" } else { "否" },
+                    csv_escape(&n.title), csv_escape(&n.content), n.note_type, csv_escape(export_category_label(&cat, zh_hk)),
+                    n.color, if zh_hk { if n.is_pinned { "是" } else { "否" } } else { if n.is_pinned { "Yes" } else { "No" } },
                     csv_escape(&n.created_at), csv_escape(&n.updated_at), csv_escape(&ts.join(" | "))));
             }
             csv
@@ -1201,12 +1598,17 @@ async fn show_capture(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let (x, y) = top_center_position(&app, 520.0);
+    let zh_hk = {
+        let state = app.state::<AppState>();
+        let conn = state.db.0.lock().unwrap();
+        db::get_meta(&conn, "locale").map_err(|e| e.to_string())?.as_deref() == Some("zh-HK")
+    };
     let w = tauri::WebviewWindowBuilder::new(
         &app,
         "capture",
         tauri::WebviewUrl::App("capture.html".into()),
     )
-    .title("快速便签")
+    .title(if zh_hk { "快速便條" } else { "Quick note" })
     .inner_size(520.0, 160.0)
     .position(x, y)
     .decorations(false)
@@ -1421,6 +1823,11 @@ fn main() {
         .setup(|app| {
             let app_dir = data_dir(app.handle());
             std::fs::create_dir_all(&app_dir).expect("failed to create app data dir");
+            let image_dir = app_dir.join("images");
+            std::fs::create_dir_all(&image_dir).expect("failed to create image storage");
+            app.asset_protocol_scope()
+                .allow_directory(&image_dir, true)
+                .expect("failed to allow managed image previews");
             let db_path = app_dir.join("sticky_notes.db");
 
             let conn = Connection::open(db_path).expect("failed to open database");
@@ -1488,15 +1895,13 @@ fn main() {
                 }
             });
 
-            let show_item = MenuItem::with_id(app, "show", "显示管理器", true, None::<&str>)?;
-            let new_text_item = MenuItem::with_id(app, "new_text", "新建文字便签", true, None::<&str>)?;
-            let new_todo_item = MenuItem::with_id(app, "new_todo", "新建待办", true, None::<&str>)?;
-            let capture_item = MenuItem::with_id(app, "capture", "快速记录", true, None::<&str>)?;
-            let pomodoro_item = MenuItem::with_id(app, "pomodoro", "番茄钟", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &new_text_item, &new_todo_item, &capture_item, &pomodoro_item, &quit_item])?;
+            let locale = db::get_meta(&app.state::<AppState>().db.0.lock().unwrap(), "locale")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "en".to_string());
+            let menu = build_tray_menu(app.handle(), &locale)?;
 
-            let _tray = TrayIconBuilder::new()
+            let _tray = TrayIconBuilder::with_id("sticky-notes")
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .on_tray_icon_event(|tray, event| {
@@ -1518,14 +1923,15 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_categories, add_category, delete_category, rename_category, reorder_categories,
-            get_notes, add_note, update_note, set_note_pinned, set_note_color, set_note_style, set_note_category,
+            set_locale, get_categories, add_category, delete_category, rename_category, reorder_categories,
+            get_notes, add_note, update_note, set_note_pinned, set_note_color, set_note_style,
+            set_note_priority, set_note_typography, set_note_paper_color, set_note_ink_strokes, set_note_category,
             delete_note, restore_note, delete_note_forever, auto_clean_trash,
-            get_note, open_note, get_open_note_ids, close_note_window, duplicate_note, reorder_notes,
+            get_note, open_note, get_open_note_ids, close_note_window, arrange_notes_by_priority, duplicate_note, reorder_notes,
             discard_empty_note,
             get_all_todos, add_todo, update_todo, delete_todo,
             get_all_timeline,
-            get_attachments, pick_attachment, add_attachment_path, delete_attachment,
+            get_attachments, pick_attachment, add_attachment_path, read_image_file, save_image_attachment, delete_attachment,
             open_attachment, open_url,
             export_note, export_all,
             get_privacy_status, set_privacy_password, verify_privacy_password,
@@ -1612,8 +2018,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_data_dir;
-    use std::path::PathBuf;
+    use super::{export_category_label, managed_image_path, resolve_data_dir, sanitize_filename};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn export_labels_follow_locale_without_changing_other_names() {
+        assert_eq!(export_category_label("默认", false), "Default");
+        assert_eq!(export_category_label("学习", true), "學習");
+        assert_eq!(export_category_label("Personal", true), "Personal");
+        assert_eq!(sanitize_filename("", false), "Note");
+        assert_eq!(sanitize_filename("", true), "便條");
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("sticky-notes-test-{}-{}", tag, std::process::id()));
@@ -1645,5 +2060,23 @@ mod tests {
     fn missing_exe_dir_falls_back_to_appdata() {
         let appdata = PathBuf::from(r"C:\Users\x\AppData\Roaming\com.stickynotes.app");
         assert_eq!(resolve_data_dir(None, &appdata), appdata);
+    }
+
+    #[test]
+    fn managed_image_paths_are_limited_to_webp_files() {
+        let root = Path::new("app-data");
+        assert_eq!(
+            managed_image_path(root, "images/a.webp").unwrap(),
+            root.join("images/a.webp")
+        );
+        for invalid in [
+            "../secret.webp",
+            "images/../secret.webp",
+            "images/sub/a.webp",
+            "images/a.png",
+            r"C:\secret.webp",
+        ] {
+            assert!(managed_image_path(root, invalid).is_err(), "{invalid}");
+        }
     }
 }

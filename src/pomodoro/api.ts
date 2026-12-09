@@ -71,7 +71,7 @@ export const pomo: PomoApi = new Proxy({} as PomoApi, {
     return async (...args: unknown[]) => {
       const api = await resolveApi()
       const fn = (api as unknown as Record<string, unknown>)[String(key)]
-      if (typeof fn !== 'function') throw new Error(`番茄钟接口不存在: ${String(key)}`)
+      if (typeof fn !== 'function') throw new Error(`Unknown Pomodoro API: ${String(key)}`)
       return (fn as (...a: unknown[]) => Promise<unknown>).apply(api, args)
     }
   },

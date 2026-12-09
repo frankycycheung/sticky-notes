@@ -14,6 +14,13 @@ export interface Note {
   uuid: string
   title: string
   content: string
+  rich_content: string
+  font_family: string
+  font_size: number
+  text_color: string
+  paper_color: string
+  priority: number
+  ink_strokes: string
   note_type: string
   category_id: number | null
   x: number
@@ -63,6 +70,7 @@ export interface Attachment {
   file_path: string
   file_size: number
   file_type: string
+  managed: boolean
   created_at: string
 }
 
@@ -86,7 +94,7 @@ export interface ContextMenu {
   fromBottom: boolean
 }
 
-export type SortMode = 'updated' | 'created' | 'title' | 'custom'
+export type SortMode = 'priority' | 'updated' | 'created' | 'title' | 'custom'
 
 // ============ 番茄钟 ============
 

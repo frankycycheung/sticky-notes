@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { PomodoroLap } from '../../types'
@@ -73,13 +74,13 @@ export default function LapList({ laps, elapsedMs, phase, onRename, onDelete }: 
                   setEditingId(lap.id)
                   setDraft(lap.label)
                 }}
-                title="点击重命名节点"
+                title={t("clickToRenameLap")}
               >
-                {lap.label || `节点 ${lap.idx}`}
+                {lap.label || t("lap0", String(lap.idx))}
               </button>
             )}
             <span className="lap-meta">
-              {fmtHm(lap.at_ms)} 打点 · 累计 {fmtSpan(lap.total_ms)}
+              {fmtHm(lap.at_ms)} {t("lapsTotal")}{fmtSpan(lap.total_ms)}
             </span>
           </div>
           <span className="lap-dur">{fmtSpan(lap.lap_ms)}</span>
@@ -87,8 +88,8 @@ export default function LapList({ laps, elapsedMs, phase, onRename, onDelete }: 
             type="button"
             className="lap-del"
             onClick={() => onDelete(lap.id)}
-            title="删除节点"
-            aria-label={`删除节点 ${lap.idx}`}
+            title={t("deleteLap")}
+            aria-label={t("deleteLap0", String(lap.idx))}
           >
             <X size={11} />
           </button>
@@ -101,9 +102,9 @@ export default function LapList({ laps, elapsedMs, phase, onRename, onDelete }: 
             <span className="lap-live-dot" />
           </span>
           <div className="lap-body">
-            <span className="lap-label">节点 {laps.length + 1}</span>
+            <span className="lap-label">{t("laps2")}{laps.length + 1}</span>
             <span className="lap-meta">
-              {pendingPaused ? '已暂停' : '进行中'} · 累计 {fmtSpan(elapsedMs)}
+              {pendingPaused ? t("paused") : t("running")} {t("total")}{fmtSpan(elapsedMs)}
             </span>
           </div>
           <span className="lap-dur">{fmtSpan(liveMs)}</span>

@@ -1,3 +1,4 @@
+import { errorText, relativeTime, t } from '../i18n'
 import { useMemo, useCallback, useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Trash2, RotateCcw, XCircle, Sparkles, Info, ChevronLeft } from 'lucide-react'
@@ -11,22 +12,6 @@ interface Props {
   onRefresh: () => void
   /** 返回便签列表视图 */
   onBack: () => void
-}
-
-function relative(iso: string): string {
-  if (!iso) return ''
-  const normalized = iso.replace(' ', 'T') + 'Z'
-  const date = new Date(normalized)
-  const now = new Date()
-  const diffMin = Math.floor((now.getTime() - date.getTime()) / 60000)
-  if (diffMin < 1) return '刚刚'
-  if (diffMin < 60) return `${diffMin}分钟前`
-  const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return `${diffHour}小时前`
-  const diffDay = Math.floor(diffHour / 24)
-  if (diffDay === 1) return '昨天'
-  if (diffDay < 30) return `${diffDay}天前`
-  return `${date.getMonth() + 1}月${date.getDate()}日`
 }
 
 /** 回收站(spec 7.10):软删除的便签保留 30 天,可恢复/彻底删除 */
@@ -52,24 +37,24 @@ export default function TrashView({ notes, onError, onRefresh, onBack }: Props) 
   const restore = useCallback(async (id: number) => {
     try {
       await invoke('restore_note', { id })
-      showToast('已恢复便签', 'success')
+      showToast(t("noteRestored"), 'success')
     } catch (e) {
-      onError(`恢复失败: ${e}`)
+      onError(t("couldNotRestoreNote0", errorText(e)))
     }
   }, [onError])
 
   const purge = useCallback(async (note: Note) => {
     if (!(await confirmDialog({
-      title: '彻底删除',
-      message: `「${note.title || '（未命名）'}」将被永久删除,无法恢复。`,
+      title: t("permanentlyDelete"),
+      message: t("permanentlyDeleteNamedNote", note.title || t("untitled")),
       danger: true,
-      confirmText: '彻底删除',
+      confirmText: t("permanentlyDelete"),
     }))) return
     try {
       await invoke('delete_note_forever', { id: note.id })
-      showToast('已彻底删除', 'success')
+      showToast(t("notePermanentlyDeleted"), 'success')
     } catch (e) {
-      onError(`删除失败: ${e}`)
+      onError(t("couldNotDeleteNote0", errorText(e)))
     }
   }, [onError])
 
@@ -77,13 +62,13 @@ export default function TrashView({ notes, onError, onRefresh, onBack }: Props) 
     try {
       const n = await invoke<number>('auto_clean_trash')
       if (n > 0) {
-        showToast(`已清理 ${n} 条超期便签`, 'success')
+        showToast(t("cleaned0ExpiredNotes", String(n)), 'success')
         onRefresh()
       } else {
-        showToast('没有超期便签', 'info')
+        showToast(t("noExpiredNotes"), 'info')
       }
     } catch (e) {
-      onError(`清理失败: ${e}`)
+      onError(t("couldNotCleanExpiredNotes0", errorText(e)))
     }
   }, [onError, onRefresh])
 
@@ -91,25 +76,22 @@ export default function TrashView({ notes, onError, onRefresh, onBack }: Props) 
     <div className="trash-view">
       <div className="view-toolbar">
         <div className="view-toolbar-left">
-          <button className="back-btn" onClick={onBack} title="返回便签列表">
-            <ChevronLeft size={12} /> 返回
-          </button>
-          <span className="view-title">回收站</span>
+          <button className="back-btn" onClick={onBack} title={t("backToNotes")}>
+            <ChevronLeft size={12} /> {t("back")}</button>
+          <span className="view-title">{t("trash")}</span>
         </div>
-        <span className="view-meta">{trashed.length} 条</span>
+        <span className="view-meta">{trashed.length} {t("items")}</span>
       </div>
       <div className="trash-hint">
         <Info size={12} />
-        删除的便签在此保留 30 天,到期自动清理
-        <button className="btn btn-ghost btn-sm" onClick={cleanExpired} title="立即清理超过 30 天的便签">
-          立即清理超期
-        </button>
+        {t("deletedNotesStayHereFor30DaysThenAreCleanedUp")}<button className="btn btn-ghost btn-sm" onClick={cleanExpired} title={t("cleanNotesOlderThan30DaysNow")}>
+          {t("cleanExpiredNow")}</button>
       </div>
       {trashed.length === 0 ? (
         <div className="view-empty">
           <Sparkles size={24} />
-          <div>回收站为空</div>
-          <div className="view-empty-sub">删除的便签会在这里保留 30 天,期间可随时恢复</div>
+          <div>{t("trashIsEmpty")}</div>
+          <div className="view-empty-sub">{t("deletedNotesRemainHereFor30DaysAndCanBeRestored")}</div>
         </div>
       ) : (
         <div className="trash-list">
@@ -117,20 +99,19 @@ export default function TrashView({ notes, onError, onRefresh, onBack }: Props) 
           {trashed.map((note) => (
             <div key={note.id} className="trash-card">
               <div className="trash-card-main">
-                <div className="trash-card-title">{note.title || '（未命名）'}</div>
+                <div className="trash-card-title">{note.title || t("untitled")}</div>
                 <div className="trash-card-summary">
-                  {note.content.split('\n').find((l) => l.trim()) || '（空白便签）'}
+                  {note.content.split('\n').find((l) => l.trim()) || t("blankNote")}
                 </div>
                 <div className="trash-card-meta">
-                  <Trash2 size={10} /> {relative(note.trashed_at ?? '')}删除
-                  {note.deleted_by === 'auto_clean' && <span className="trash-auto">· 自动清理</span>}
+                  <Trash2 size={10} /> {relativeTime(note.trashed_at ?? '', 30)} {t("delete")}{note.deleted_by === 'auto_clean' && <span className="trash-auto">{t("automaticallyCleaned")}</span>}
                 </div>
               </div>
               <div className="trash-card-actions">
-                <button className="icon-btn" title="恢复" onClick={() => restore(note.id)}>
+                <button className="icon-btn" title={t("restore")} onClick={() => restore(note.id)}>
                   <RotateCcw size={13} />
                 </button>
-                <button className="icon-btn danger" title="彻底删除" onClick={() => purge(note)}>
+                <button className="icon-btn danger" title={t("deletePermanently")} onClick={() => purge(note)}>
                   <XCircle size={13} />
                 </button>
               </div>
@@ -142,18 +123,17 @@ export default function TrashView({ notes, onError, onRefresh, onBack }: Props) 
       {showFirstHint && (
         <div className="confirm-overlay" onClick={dismissHint}>
           <div className="confirm-box" onClick={(e) => e.stopPropagation()}>
-            <div className="confirm-title">回收站提示</div>
-            <div className="confirm-message">回收站中的便签将在 30 天后自动彻底删除,删除后无法恢复。</div>
+            <div className="confirm-title">{t("trashNotice")}</div>
+            <div className="confirm-message">{t("notesInTrashArePermanentlyDeletedAfter30DaysAndCannotBeRestored")}</div>
             <label className="hint-checkbox">
               <input
                 type="checkbox"
                 checked={neverAgain}
                 onChange={(e) => setNeverAgain(e.target.checked)}
               />
-              不再提示
-            </label>
+              {t("doNotShowAgain")}</label>
             <div className="confirm-actions">
-              <button className="btn btn-primary" onClick={dismissHint}>知道了</button>
+              <button className="btn btn-primary" onClick={dismissHint}>{t("gotIt")}</button>
             </div>
           </div>
         </div>

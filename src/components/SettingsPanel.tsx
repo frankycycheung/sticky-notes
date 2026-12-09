@@ -9,8 +9,10 @@ import { THEME_PRESETS, saveTheme, type ThemeName } from '../theme'
 import { ShortcutInput } from './ShortcutInput'
 import PrivacyLock, { type PrivacyMode } from './PrivacyLock'
 import { showToast } from './Toast'
+import { errorText, setLocale, t, useLocale } from '../i18n'
 
 const EDGE_DOCK_KEY = 'edgeDock'
+const AUTO_PIN_HIGH_PRIORITY_KEY = 'autoPinHighPriority'
 
 export function isEdgeDockEnabled(): boolean {
   const val = localStorage.getItem(EDGE_DOCK_KEY)
@@ -28,24 +30,28 @@ interface Props {
 type Section = 'basic' | 'security' | 'appearance' | 'shortcut' | 'about'
 
 const SECTIONS: { key: Section; label: string; icon: ReactNode }[] = [
-  { key: 'basic', label: '基本', icon: <Wrench size={13} /> },
-  { key: 'security', label: '安全', icon: <ShieldCheck size={13} /> },
-  { key: 'appearance', label: '外观', icon: <Palette size={13} /> },
-  { key: 'shortcut', label: '快捷键', icon: <Keyboard size={13} /> },
-  { key: 'about', label: '关于', icon: <Info size={13} /> },
+  { key: 'basic', label: "general", icon: <Wrench size={13} /> },
+  { key: 'security', label: "security", icon: <ShieldCheck size={13} /> },
+  { key: 'appearance', label: "appearance", icon: <Palette size={13} /> },
+  { key: 'shortcut', label: "shortcuts", icon: <Keyboard size={13} /> },
+  { key: 'about', label: "about", icon: <Info size={13} /> },
 ]
 
 const SHORTCUT_LABELS: Record<string, string> = {
-  new_note: '新建便签',
-  clipboard_note: '剪贴板创建便签',
-  capture: '闪电捕获',
-  pomodoro: '番茄钟',
+  new_note: "newNote",
+  clipboard_note: "createNoteFromClipboard",
+  capture: "quickCapture",
+  pomodoro: "pomodoro",
 }
 
 /** 设置面板(spec 7.14):基本/安全/外观/快捷键/关于 分组 */
 export default function SettingsPanel({ onClose }: Props) {
+  const locale = useLocale()
   const [section, setSection] = useState<Section>('basic')
   const [edgeDock, setEdgeDock] = useState(isEdgeDockEnabled())
+  const [autoPinHighPriority, setAutoPinHighPriority] = useState(
+    () => localStorage.getItem(AUTO_PIN_HIGH_PRIORITY_KEY) === 'true',
+  )
   const [theme, setTheme] = useState<ThemeName>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem('sticky-theme') ?? '{}')
@@ -106,7 +112,7 @@ export default function SettingsPanel({ onClose }: Props) {
       }
     } catch (e) {
       setUpdateStatus('error')
-      setUpdateError(String(e))
+      setUpdateError(errorText(e))
     }
   }, [])
 
@@ -129,7 +135,7 @@ export default function SettingsPanel({ onClose }: Props) {
       setUpdateStatus('ready')
     } catch (e) {
       setUpdateStatus('error')
-      setUpdateError(String(e))
+      setUpdateError(errorText(e))
     }
   }, [])
 
@@ -149,13 +155,13 @@ export default function SettingsPanel({ onClose }: Props) {
     const prev = shortcuts.find((s) => s.kind === kind)
     try {
       await invoke('set_shortcut', { kind, keys })
-      showToast(`${SHORTCUT_LABELS[kind] ?? kind}: ${keys}`, 'success')
+      showToast(`${t(SHORTCUT_LABELS[kind] ?? kind)}: ${keys}`, 'success')
       setShortcuts(await invoke<ShortcutInfo[]>('get_shortcuts'))
     } catch (e) {
-      showToast(String(e), 'error')
+      showToast(errorText(e), 'error')
       // 恢复显示原快捷键
       setShortcuts(await invoke<ShortcutInfo[]>('get_shortcuts').catch(() => shortcuts))
-      if (prev) showToast(`保留原快捷键 ${prev.keys}`, 'info')
+      if (prev) showToast(t("keptExistingShortcut0", String(prev.keys)), 'info')
     }
   }, [shortcuts])
 
@@ -169,10 +175,10 @@ export default function SettingsPanel({ onClose }: Props) {
     <div className="settings-panel">
       <div className="settings-header">
         <div className="view-toolbar-left">
-          <button className="back-btn" onClick={onClose} title="返回便签列表">
-            <ChevronLeft size={12} /> 返回
+          <button className="back-btn" onClick={onClose} title={t("backToNotes")}>
+            <ChevronLeft size={12} /> {t("back")}
           </button>
-          <span className="settings-title">设置</span>
+          <span className="settings-title">{t("settings")}</span>
         </div>
       </div>
 
@@ -182,7 +188,7 @@ export default function SettingsPanel({ onClose }: Props) {
             key={s.key}
             className={`settings-tab ${section === s.key ? 'active' : ''}`}
             onClick={() => setSection(s.key)}
-            title={s.label}
+            title={t(s.label)}
           >
             {s.icon}
           </button>
@@ -192,11 +198,28 @@ export default function SettingsPanel({ onClose }: Props) {
       <div className="settings-body">
         {section === 'basic' && (
           <div className="settings-section">
-            <div className="settings-group-title">基本设置</div>
+            <div className="settings-group-title">{t("generalSettings")}</div>
             <div className="settings-item">
               <div className="settings-item-info">
-                <span className="settings-item-label">边缘吸附</span>
-                <span className="settings-item-desc">拖到屏幕边缘自动隐藏</span>
+                <span className="settings-item-label">{t("language")}</span>
+                <span className="settings-item-desc">{t("chooseALanguageForTheApp")}</span>
+              </div>
+              <select
+                value={locale}
+                onChange={(event) => {
+                  const value = event.currentTarget.value
+                  if (value === 'en' || value === 'zh-HK') setLocale(value)
+                }}
+                aria-label={t("language")}
+              >
+                <option value="en">English</option>
+                <option value="zh-HK">{t("chineseHongKong")}</option>
+              </select>
+            </div>
+            <div className="settings-item">
+              <div className="settings-item-info">
+                <span className="settings-item-label">{t("edgeDocking")}</span>
+                <span className="settings-item-desc">{t("automaticallyHideWhenMovedToAScreenEdge")}</span>
               </div>
               <button
                 className={`toggle-btn ${edgeDock ? 'on' : 'off'}`}
@@ -207,12 +230,29 @@ export default function SettingsPanel({ onClose }: Props) {
             </div>
             <div className="settings-item">
               <div className="settings-item-info">
-                <span className="settings-item-label">字数统计</span>
-                <span className="settings-item-desc">便签窗口底部状态栏显示字数</span>
+                <span className="settings-item-label">{t("characterCount")}</span>
+                <span className="settings-item-desc">{t("showTheCountInTheMemoStatusBar")}</span>
               </div>
               <button
                 className={`toggle-btn ${showCharCount ? 'on' : 'off'}`}
                 onClick={() => setShowCharCount(!showCharCount)}
+              >
+                <span className="toggle-thumb" />
+              </button>
+            </div>
+            <div className="settings-item">
+              <div className="settings-item-info">
+                <span className="settings-item-label">{t("autoPinHighPriority")}</span>
+                <span className="settings-item-desc">{t("automaticallyPinHighPriorityNotes")}</span>
+              </div>
+              <button
+                className={`toggle-btn ${autoPinHighPriority ? 'on' : 'off'}`}
+                aria-pressed={autoPinHighPriority}
+                onClick={() => {
+                  const next = !autoPinHighPriority
+                  setAutoPinHighPriority(next)
+                  localStorage.setItem(AUTO_PIN_HIGH_PRIORITY_KEY, String(next))
+                }}
               >
                 <span className="toggle-thumb" />
               </button>
@@ -222,50 +262,48 @@ export default function SettingsPanel({ onClose }: Props) {
 
         {section === 'security' && (
           <div className="settings-section">
-            <div className="settings-group-title">隐私分类</div>
+            <div className="settings-group-title">{t("privateCategory")}</div>
             <div className="settings-item">
               <div className="settings-item-info">
-                <span className="settings-item-label">分类密码</span>
+                <span className="settings-item-label">{t("categoryPassword")}</span>
                 <span className="settings-item-desc">
                   {privacyStatus.has_password
-                    ? '已设置。切换视图或最小化后自动重新锁定'
-                    : '未设置。设置后查看隐私分类需输入密码'}
+                    ? t("passwordSetSwitchingViewsOrMinimizingLocksTheCategoryAgain")
+                    : t("noPasswordIsSetSetOneToProtectThisCategory")}
                 </span>
               </div>
               <button
                 className="btn btn-primary btn-sm"
                 onClick={() => setPrivacyMode(privacyStatus.has_password ? 'change' : 'setup')}
               >
-                {privacyStatus.has_password ? '修改密码' : '设置密码'}
+                {privacyStatus.has_password ? t("changePassword") : t("setPassword")}
               </button>
             </div>
             {privacyStatus.has_password && privacyStatus.questions.length > 0 && (
               <div className="settings-item">
                 <div className="settings-item-info">
-                  <span className="settings-item-label">忘记密码</span>
-                  <span className="settings-item-desc">回答两个安全问题后重置密码</span>
+                  <span className="settings-item-label">{t("forgotPassword")}</span>
+                  <span className="settings-item-desc">{t("answerTwoSecurityQuestionsToResetThePassword")}</span>
                 </div>
                 <button className="btn btn-ghost btn-sm" onClick={() => setPrivacyMode('forgot')}>
-                  找回密码
-                </button>
+                  {t("recoverPassword")}</button>
               </div>
             )}
             <div className="settings-note">
-              隐私分类仅做查看入口锁定,便签内容以明文存储于本地数据库;锁定后已打开的隐私便签窗口会自动关闭。
-            </div>
+              {t("thePrivateCategoryOnlyLocksAccessInTheUINotesAreStoredUnencryptedInTheLocalDatabaseOpenPrivateNoteWindowsCloseWhenLocked")}</div>
           </div>
         )}
 
         {section === 'appearance' && (
           <div className="settings-section">
-            <div className="settings-group-title">主题</div>
+            <div className="settings-group-title">{t("theme")}</div>
             <div className="theme-grid">
               {THEME_PRESETS.map((p) => (
                 <button
                   key={p.name}
                   className={`theme-swatch ${theme === p.name ? 'active' : ''}`}
                   style={{ background: p.color }}
-                  title={p.label}
+                  title={t(p.label)}
                   onClick={() => pickTheme(p.name)}
                 >
                   {theme === p.name && <Check size={13} />}
@@ -274,8 +312,8 @@ export default function SettingsPanel({ onClose }: Props) {
             </div>
             <div className="settings-item">
               <div className="settings-item-info">
-                <span className="settings-item-label">自定义颜色</span>
-                <span className="settings-item-desc">选择颜色后自动应用为自定义主题</span>
+                <span className="settings-item-label">{t("customColor")}</span>
+                <span className="settings-item-desc">{t("applyTheSelectedColorAsACustomTheme")}</span>
               </div>
               <div className="custom-color-row">
                 <input
@@ -299,19 +337,19 @@ export default function SettingsPanel({ onClose }: Props) {
                 />
               </div>
             </div>
-            <div className="settings-note">主题在所有窗口间同步生效。</div>
+            <div className="settings-note">{t("theThemeIsSynchronizedAcrossWindows")}</div>
           </div>
         )}
 
         {section === 'shortcut' && (
           <div className="settings-section">
-            <div className="settings-group-title">全局快捷键</div>
+            <div className="settings-group-title">{t("globalShortcuts")}</div>
             {shortcuts.map((s) => (
               <div key={s.kind} className="settings-item">
                 <div className="settings-item-info">
-                  <span className="settings-item-label">{SHORTCUT_LABELS[s.kind] ?? s.kind}</span>
+                  <span className="settings-item-label">{t(SHORTCUT_LABELS[s.kind] ?? s.kind)}</span>
                   <span className="settings-item-desc">
-                    {s.registered ? '任意应用中均可触发' : '注册失败:与其他应用冲突,请更换'}
+                    {s.registered ? t("availableFromAnyApplication") : t("registrationFailedShortcutConflictsWithAnotherApp")}
                   </span>
                 </div>
                 <ShortcutInput
@@ -321,28 +359,27 @@ export default function SettingsPanel({ onClose }: Props) {
               </div>
             ))}
             <div className="settings-note">
-              修改时先尝试注册新组合,成功才替换;失败保留原快捷键(被动冲突检测)。
-            </div>
+              {t("theNewShortcutReplacesTheOldOneOnlyAfterSuccessfulRegistrationConflictsKeepTheOldShortcut")}</div>
           </div>
         )}
 
         {section === 'about' && (
           <div className="settings-section">
-            <div className="settings-group-title">关于</div>
-            <div className="about-row"><span>版本</span><span>v{appVersion || '…'}</span></div>
-            <div className="about-row"><span>数据存储</span><span>本机应用数据目录(sticky_notes.db)</span></div>
+            <div className="settings-group-title">{t("about")}</div>
+            <div className="about-row"><span>{t("version")}</span><span>v{appVersion || '…'}</span></div>
+            <div className="about-row"><span>{t("dataStorage")}</span><span>{t("localApplicationDataDirectoryStickyNotesDb")}</span></div>
 
-            <div className="settings-group-title" style={{ marginTop: 12 }}>检查更新</div>
+            <div className="settings-group-title" style={{ marginTop: 12 }}>{t("checkForUpdates")}</div>
             <div className="settings-item">
               <div className="settings-item-info">
                 <span className="settings-item-label">
-                  {updateStatus === 'idle' && '点击下方按钮检查是否有新版本'}
-                  {updateStatus === 'checking' && '正在检查更新…'}
-                  {updateStatus === 'available' && `发现新版本 v${updateVersion}`}
-                  {updateStatus === 'downloading' && `正在下载 v${updateVersion}…${downloadProgress > 0 ? ` (${(downloadProgress / 1024 / 1024).toFixed(1)} MB)` : ''}`}
-                  {updateStatus === 'ready' && '更新已就绪,请重启应用'}
-                  {updateStatus === 'none' && '当前已是最新版本'}
-                  {updateStatus === 'error' && '检查更新失败'}
+                  {updateStatus === 'idle' && t("clickBelowToCheckForUpdates")}
+                  {updateStatus === 'checking' && t("checkingForUpdates2")}
+                  {updateStatus === 'available' && t("newVersion0", String(updateVersion))}
+                  {updateStatus === 'downloading' && t("downloadingVersion012", String(updateVersion), String(downloadProgress > 0 ? ` (${(downloadProgress / 1024 / 1024).toFixed(1)} MB)` : ''))}
+                  {updateStatus === 'ready' && t("updateReadyRestartTheAppToFinish")}
+                  {updateStatus === 'none' && t("youHaveTheLatestVersion")}
+                  {updateStatus === 'error' && t("updateCheckFailed")}
                 </span>
                 {updateStatus === 'error' && (
                   <span className="settings-item-desc" style={{ color: 'var(--text-muted)' }}>{updateError}</span>
@@ -351,18 +388,15 @@ export default function SettingsPanel({ onClose }: Props) {
               <div style={{ display: 'flex', gap: 6 }}>
                 {updateStatus === 'idle' || updateStatus === 'none' || updateStatus === 'error' ? (
                   <button className="btn btn-ghost btn-sm" onClick={checkUpdate}>
-                    <RefreshCw size={12} /> 检查
-                  </button>
+                    <RefreshCw size={12} /> {t("check")}</button>
                 ) : null}
                 {updateStatus === 'available' ? (
                   <button className="btn btn-primary btn-sm" onClick={doUpdate}>
-                    <Download size={12} /> 下载更新
-                  </button>
+                    <Download size={12} /> {t("downloadUpdate")}</button>
                 ) : null}
                 {updateStatus === 'ready' ? (
                   <button className="btn btn-primary btn-sm" onClick={() => window.location.reload()}>
-                    重启应用
-                  </button>
+                    {t("restartApp")}</button>
                 ) : null}
               </div>
             </div>
@@ -370,12 +404,10 @@ export default function SettingsPanel({ onClose }: Props) {
             <div className="about-row">
               <span>GitHub</span>
               <a href="#" onClick={(e) => { e.preventDefault(); invoke('open_url', { url: 'https://github.com/AntonStar1A1/sticky-notes' }) }}>
-                <ExternalLink size={12} /> 项目主页
-              </a>
+                <ExternalLink size={12} /> {t("projectPage")}</a>
             </div>
             <div className="settings-note">
-              数据仅保存在本机。升级前建议先导出备份(工具栏导出全部);回收站中的便签保留 30 天后自动清理。
-            </div>
+              {t("dataStaysOnThisDeviceExportABackupBeforeUpgradingTrashIsAutomaticallyCleanedAfter30Days")}</div>
           </div>
         )}
       </div>

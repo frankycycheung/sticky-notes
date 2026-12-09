@@ -571,8 +571,8 @@ body.drag-sorting * {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
-  background: var(--note-color, #ffe066);
+  width: 5px;
+  background: var(--priority-color, #e8b524);
 }
 
 .note-card-header {
@@ -584,8 +584,8 @@ body.drag-sorting * {
 
 .note-card-icon {
   flex-shrink: 0;
-  opacity: 0.75;
   display: inline-flex;
+  filter: drop-shadow(0 0 0.6px var(--fg-dim));
 }
 
 .note-card-title {

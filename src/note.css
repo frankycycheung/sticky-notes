@@ -58,6 +58,7 @@ button {
   width: 100%;
   height: 100%;
   position: relative;
+  padding: 3px;
 }
 
 .note-card {
@@ -65,10 +66,37 @@ button {
   height: 100%;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
-  transition: background 0.25s ease;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 7px;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.17);
+  transition: background 0.25s ease, box-shadow 0.2s ease;
   position: relative;
   overflow: hidden;
+  isolation: isolate;
+}
+
+.note-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    0deg,
+    transparent 0,
+    transparent 3px,
+    rgba(0, 0, 0, 0.018) 4px
+  );
+}
+
+.note-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.note-root:hover .note-card,
+.note-root:focus-within .note-card {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.21);
 }
 
 /* 毛玻璃:背景由 JS 计算(主题玻璃色 × 便签透明度),此处仅加模糊 */
@@ -113,12 +141,14 @@ button {
 .note-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 10px;
-  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  gap: 5px;
+  padding: 0 7px;
   flex-shrink: 0;
   cursor: grab;
-  min-height: 28px;
+  height: 15px;
+  min-height: 15px;
+  -webkit-app-region: drag;
+  z-index: 3;
 }
 .note-header:active {
   cursor: grabbing;
@@ -131,11 +161,15 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
 .note-time-text {
   font-size: 10px;
   color: var(--fg-faint, #6d6d78);
   white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
 
 /* 保存状态点:绿=已保存 黄=保存中(呼吸) 红=失败 */
@@ -163,6 +197,24 @@ button {
   display: flex;
   align-items: center;
   gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.note-root:hover .note-title-text,
+.note-root:hover .note-time-text,
+.note-root:hover .note-actions,
+.note-root:focus-within .note-title-text,
+.note-root:focus-within .note-time-text,
+.note-root:focus-within .note-actions {
+  opacity: 1;
+}
+
+.note-root:hover .note-actions,
+.note-root:focus-within .note-actions {
+  pointer-events: auto;
 }
 .note-actions button {
   display: flex;
@@ -182,6 +234,45 @@ button {
 .pin-btn.pinned {
   color: var(--accent, #6c8cff);
 }
+.priority-btn {
+  width: 20px;
+  min-width: 20px;
+  padding: 0 !important;
+}
+.priority-control {
+  position: relative;
+}
+.priority-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: var(--priority-color, #e8b524);
+}
+.priority-options {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  min-width: 116px;
+  padding: 4px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 8px;
+  background: var(--bg-solid, #17171c);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+}
+.note-actions .priority-option {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 5px 8px;
+  justify-content: flex-start;
+  gap: 8px;
+  color: var(--fg, #e8e8ec);
+  white-space: nowrap;
+}
+.priority-option svg {
+  margin-left: auto;
+}
 .close-btn:hover {
   color: #e5534b !important;
 }
@@ -196,6 +287,52 @@ button {
 .note-body.expanded {
   padding: 8px 10px;
   gap: 6px;
+}
+.note-style-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  flex-shrink: 0;
+}
+.note-style-controls select {
+  width: 108px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 4px;
+  background: var(--bg-solid, #141419);
+  color: var(--fg, #e8e8ec);
+  font-size: 10px;
+}
+.note-style-controls input[type="range"] {
+  width: 54px;
+  min-width: 0;
+}
+.note-style-controls input[type="color"] {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.paper-palette {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+}
+.paper-swatch {
+  width: 13px;
+  height: 13px;
+  min-width: 13px !important;
+  padding: 0 !important;
+  border: 1px solid rgba(0,0,0,.24);
+  border-radius: 50%;
+}
+.paper-swatch.selected {
+  outline: 1px solid var(--fg, #e8e8ec);
+  outline-offset: 1px;
 }
 
 .note-title-input {
@@ -230,9 +367,97 @@ button {
   font-family: inherit;
   padding: 2px 4px;
   border-radius: 4px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
-.note-content::placeholder {
+.note-rich-content:empty::before {
+  content: attr(data-placeholder);
   color: var(--fg-faint, #6d6d78);
+  pointer-events: none;
+}
+.note-inline-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 20px;
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+.note-inline-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 3px;
+  color: var(--fg-dim, #9a9aa5);
+  flex-shrink: 0;
+}
+.note-inline-toolbar button:hover {
+  background: var(--bg-hover, rgba(255,255,255,.12));
+  color: var(--fg, #e8e8ec);
+}
+.note-inline-toolbar button.active {
+  background: var(--bg-active, rgba(255,255,255,.16));
+  color: var(--accent, #6c8cff);
+}
+.note-inline-toolbar input[type="color"] {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.note-inline-toolbar .ink-color-swatch {
+  width: 11px;
+  min-width: 11px;
+  height: 11px;
+  padding: 0;
+  border: 1px solid rgba(0,0,0,.4);
+  border-radius: 50%;
+}
+.note-inline-toolbar .ink-color-swatch.selected {
+  outline: 1px solid var(--fg, #e8e8ec);
+  outline-offset: 1px;
+}
+.note-editor-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.note-editor-area .note-content {
+  width: 100%;
+  min-height: 0;
+}
+.note-editor-area .note-rich-content {
+  cursor: text;
+}
+.note-editor-area .note-rich-content[contenteditable="false"] {
+  cursor: default;
+}
+.ink-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  overflow: visible;
+  touch-action: none;
+}
+.ink-overlay.active {
+  cursor: crosshair;
+}
+.ink-highlighter {
+  mix-blend-mode: multiply;
+}
+.ink-overlay path {
+  pointer-events: visiblePainted;
+}
+.ink-overlay:not(.active) path {
+  pointer-events: none;
 }
 
 /* ===== 待办列表(展开态) ===== */
@@ -349,6 +574,56 @@ button {
   border-radius: 3px;
   color: var(--fg-dim, #9a9aa5);
   margin-left: auto;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.attachment-image-resize {
+  width: 160px;
+  height: 120px;
+  min-width: 80px;
+  min-height: 60px;
+  max-width: 100%;
+  resize: both;
+  overflow: hidden;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 4px;
+}
+.attachment-image-resize img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.image-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(0,0,0,.82);
+}
+.image-preview-backdrop img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.image-preview-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  padding: 5px;
+  border-radius: 4px;
+  color: #fff;
+  background: rgba(0,0,0,.45);
+}
+.note-root:hover .attach-add,
+.note-root:focus-within .attach-add {
+  opacity: 1;
+  pointer-events: auto;
 }
 .attach-add:hover {
   color: var(--accent, #6c8cff);
@@ -362,7 +637,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: 88px;
+  max-height: 220px;
   overflow-y: auto;
   margin-top: 2px;
 }

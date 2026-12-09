@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { TriangleAlert } from 'lucide-react'
+import { t } from '../i18n'
 
 export interface ConfirmOptions {
   title: string
@@ -30,8 +31,8 @@ export function ConfirmDialogHost() {
           <div class="confirm-title">${detail.title}</div>
           <div class="confirm-message">${detail.message}</div>
           <div class="confirm-actions">
-            <button class="btn btn-ghost confirm-cancel">${detail.cancelText ?? '取消'}</button>
-            <button class="btn ${detail.danger ? 'btn-danger' : 'btn-primary'} confirm-ok">${detail.confirmText ?? '确定'}</button>
+            <button class="btn btn-ghost confirm-cancel">${detail.cancelText ?? t("cancel")}</button>
+            <button class="btn ${detail.danger ? 'btn-danger' : 'btn-primary'} confirm-ok">${detail.confirmText ?? t("confirm")}</button>
           </div>
         </div>
       `

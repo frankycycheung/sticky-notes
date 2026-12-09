@@ -1,3 +1,4 @@
+import { categoryLabel, formatDate, t, useLocale, type Locale } from '../i18n'
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -16,36 +17,36 @@ interface Props {
 
 type Range = 'today' | 'week' | 'month' | 'all'
 const RANGES: { key: Range; label: string }[] = [
-  { key: 'today', label: '今天' },
-  { key: 'week', label: '本周' },
-  { key: 'month', label: '本月' },
-  { key: 'all', label: '全部' },
+  { key: 'today', label: "today" },
+  { key: 'week', label: "thisWeek" },
+  { key: 'month', label: "thisMonth" },
+  { key: 'all', label: "all" },
 ]
 
 /** 筛选面板选项(spec 7.13:新建/修改/删除,可多选) */
 const FILTER_OPTIONS: { key: string; label: string; actions: string[] }[] = [
-  { key: 'create', label: '新建', actions: ['create'] },
-  { key: 'update', label: '修改', actions: ['update'] },
-  { key: 'delete', label: '删除', actions: ['delete'] },
-  { key: 'restore', label: '恢复', actions: ['restore'] },
-  { key: 'pin', label: '置顶', actions: ['pin', 'unpin'] },
-  { key: 'move', label: '移动', actions: ['move'] },
-  { key: 'complete', label: '完成', actions: ['complete', 'uncomplete'] },
-  { key: 'attach', label: '附件', actions: ['attach', 'detach'] },
+  { key: 'create', label: "new", actions: ['create'] },
+  { key: 'update', label: "edit", actions: ['update'] },
+  { key: 'delete', label: "delete", actions: ['delete'] },
+  { key: 'restore', label: "restore", actions: ['restore'] },
+  { key: 'pin', label: "keepOnTop", actions: ['pin', 'unpin'] },
+  { key: 'move', label: "move", actions: ['move'] },
+  { key: 'complete', label: "complete", actions: ['complete', 'uncomplete'] },
+  { key: 'attach', label: "attachments2", actions: ['attach', 'detach'] },
 ]
 
 const ACTION_META: Record<string, { icon: ReactNode; label: string }> = {
-  create: { icon: <Plus size={11} />, label: '新建便签' },
-  update: { icon: <Pencil size={11} />, label: '编辑便签' },
-  delete: { icon: <Trash2 size={11} />, label: '删除便签' },
-  restore: { icon: <RotateCcw size={11} />, label: '恢复便签' },
-  pin: { icon: <Pin size={11} />, label: '置顶' },
-  unpin: { icon: <PinOff size={11} />, label: '取消置顶' },
-  move: { icon: <FolderInput size={11} />, label: '移动到分类' },
-  complete: { icon: <CheckCircle2 size={11} />, label: '完成待办' },
-  uncomplete: { icon: <Circle size={11} />, label: '取消完成待办' },
-  attach: { icon: <Paperclip size={11} />, label: '添加附件' },
-  detach: { icon: <Unlink size={11} />, label: '移除附件' },
+  create: { icon: <Plus size={11} />, label: "newNote" },
+  update: { icon: <Pencil size={11} />, label: "editNote" },
+  delete: { icon: <Trash2 size={11} />, label: "deleteNote" },
+  restore: { icon: <RotateCcw size={11} />, label: "restoreNote" },
+  pin: { icon: <Pin size={11} />, label: "keepOnTop" },
+  unpin: { icon: <PinOff size={11} />, label: "unpin" },
+  move: { icon: <FolderInput size={11} />, label: "moveToCategory" },
+  complete: { icon: <CheckCircle2 size={11} />, label: "completeTask" },
+  uncomplete: { icon: <Circle size={11} />, label: "reopenTask" },
+  attach: { icon: <Paperclip size={11} />, label: "addAttachment" },
+  detach: { icon: <Unlink size={11} />, label: "removeAttachment" },
 }
 
 function fmtTime(iso: string): string {
@@ -56,16 +57,16 @@ function fmtTime(iso: string): string {
 }
 
 /** 日分组标签(spec 7.13:今天/昨天/M月D日) */
-function dayLabel(iso: string): string {
+function dayLabel(iso: string, locale: Locale): string {
   const normalized = iso.replace(' ', 'T') + 'Z'
   const d = new Date(normalized)
   const now = new Date()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const diffDays = Math.round((startOfToday - startOfDay) / 86400000)
-  if (diffDays === 0) return '今天'
-  if (diffDays === 1) return '昨天'
-  return `${d.getMonth() + 1}月${d.getDate()}日`
+  if (diffDays === 0) return t("today")
+  if (diffDays === 1) return t("yesterday")
+  return formatDate(d, undefined, locale)
 }
 
 interface Snapshot {
@@ -79,6 +80,7 @@ interface Snapshot {
 
 /** 时间轴视图(spec 7.13):记录便签创建/编辑/删除/置顶/移动/完成/附件等操作 */
 export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
+  const locale = useLocale()
   const [range, setRange] = useState<Range>('all')
   const [selected, setSelected] = useState<string[]>([])
   const [filterOpen, setFilterOpen] = useState(false)
@@ -142,6 +144,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
         const hay = [
           e.note_title ?? '',
           e.category_name ?? '',
+          e.category_name ? categoryLabel(e.category_name, locale) : '',
           e.attachment_name ?? '',
           e.todo_content ?? '',
           e.action,
@@ -150,7 +153,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
       }
       return true
     })
-  }, [entries, range, selected, search])
+  }, [entries, range, selected, search, locale])
 
   // 分页后按天分组(spec 7.13:今天/昨天分组头)
   const grouped = useMemo(() => {
@@ -159,13 +162,13 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
     const paged = filtered.slice(pageClamped * pageSize, (pageClamped + 1) * pageSize)
     const groups: { label: string; items: TimelineEntry[] }[] = []
     for (const e of paged) {
-      const label = dayLabel(e.created_at)
+      const label = dayLabel(e.created_at, locale)
       const last = groups[groups.length - 1]
       if (last && last.label === label) last.items.push(e)
       else groups.push({ label, items: [e] })
     }
     return groups
-  }, [filtered, pageSize, page])
+  }, [filtered, pageSize, page, locale])
 
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const pageClamped = Math.min(page, pages - 1)
@@ -204,19 +207,21 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
         for (const [k, v] of Object.entries(changes)) {
           const { old: o, new: n } = v as { old: unknown; new: unknown }
           if (k === 'content') {
-            parts.push({ kind: 'content', text: '内容', old: String(o ?? ''), new: String(n ?? '') })
+            parts.push({ kind: 'content', text: t("content"), old: String(o ?? ''), new: String(n ?? '') })
           } else {
-            const label = k === 'title' ? '标题' : k === 'category' ? '分类' : k
-            parts.push({ kind: 'text', text: `${label}: ${o} → ${n}` })
+            const label = k === 'title' ? t("title") : k === 'category' ? t("category") : k
+            const oldValue = k === 'category' && typeof o === 'string' ? categoryLabel(o) : o
+            const newValue = k === 'category' && typeof n === 'string' ? categoryLabel(n) : n
+            parts.push({ kind: 'text', text: `${label}: ${oldValue} → ${newValue}` })
           }
         }
       } catch {
         /* 忽略损坏的 JSON */
       }
     }
-    if (e.todo_content) parts.push({ kind: 'text', text: `待办: ${e.todo_content}` })
-    if (e.attachment_name) parts.push({ kind: 'text', text: `文件: ${e.attachment_name}` })
-    if (e.category_name && e.action === 'create') parts.push({ kind: 'text', text: `分类: ${e.category_name}` })
+    if (e.todo_content) parts.push({ kind: 'text', text: t("task0", String(e.todo_content)) })
+    if (e.attachment_name) parts.push({ kind: 'text', text: t("file0", String(e.attachment_name)) })
+    if (e.category_name && e.action === 'create') parts.push({ kind: 'text', text: t("category0", categoryLabel(e.category_name)) })
     return parts
   }
 
@@ -236,19 +241,18 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
     <div className="timeline-view">
       <div className="view-toolbar">
         <div className="view-toolbar-left">
-          <button className="back-btn" onClick={onBack} title="返回便签列表">
-            <ChevronLeft size={12} /> 返回
-          </button>
-          <span className="view-title">时间轴</span>
+          <button className="back-btn" onClick={onBack} title={t("backToNotes")}>
+            <ChevronLeft size={12} /> {t("back")}</button>
+          <span className="view-title">{t("timeline")}</span>
         </div>
-        <span className="view-meta">{filtered.length} 条记录</span>
+        <span className="view-meta">{filtered.length} {t("entries")}</span>
       </div>
 
       <div className="timeline-filters">
         <div className="timeline-range">
           {RANGES.map((r) => (
             <button key={r.key} className={`chip ${range === r.key ? 'active' : ''}`} onClick={() => changeRange(r.key)}>
-              {r.label}
+              {t(r.label)}
             </button>
           ))}
         </div>
@@ -257,9 +261,9 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
             <button
               className={`filter-btn ${selected.length > 0 ? 'active' : ''}`}
               onClick={() => setFilterOpen((o) => !o)}
-              title="按操作类型筛选"
+              title={t("filterByAction")}
             >
-              <Filter size={11} /> 筛选{selected.length > 0 ? `(${selected.length})` : ''}
+              <Filter size={11} /> {t("filter")}{selected.length > 0 ? `(${selected.length})` : ''}
             </button>
             {filterOpen && (
               <div className="filter-panel">
@@ -270,11 +274,11 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
                       checked={selected.includes(o.key)}
                       onChange={() => toggleAction(o.key)}
                     />
-                    {o.label}
+                    {t(o.label)}
                   </label>
                 ))}
                 {selected.length > 0 && (
-                  <div className="filter-clear" onClick={() => { setSelected([]); setPage(0) }}>清除筛选</div>
+                  <div className="filter-clear" onClick={() => { setSelected([]); setPage(0) }}>{t("clearFilters")}</div>
                 )}
               </div>
             )}
@@ -282,7 +286,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
           <div className="timeline-search">
             <Search size={11} />
             <input
-              placeholder="搜索…"
+              placeholder={t("search")}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
@@ -297,7 +301,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
         {grouped.length === 0 ? (
           <div className="view-empty">
             <History size={24} />
-            <div>暂无记录</div>
+            <div>{t("noEntries")}</div>
           </div>
         ) : (
           grouped.map((g) => (
@@ -313,12 +317,12 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
                       <div className="timeline-row1">
                         {isTodoAction(e) && e.todo_content ? (
                           <span className="timeline-title">
-                            {meta.label.replace('待办', '')}「{e.todo_content}」
+                            {t(meta.label)}「{e.todo_content}」
                             {e.note_title && (
                               <span
                                 className="timeline-note-link"
                                 onClick={() => e.note_id && onOpenNote(Number(e.note_id))}
-                                title="打开所属便签"
+                                title={t("openParentNote")}
                               >
                                 ({e.note_title})
                               </span>
@@ -328,23 +332,23 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
                           <span
                             className={`timeline-title ${e.note_id ? 'link' : ''}`}
                             onClick={() => e.note_id && onOpenNote(Number(e.note_id))}
-                            title={e.note_id ? '打开便签窗口' : undefined}
+                            title={e.note_id ? t("openNoteWindow") : undefined}
                           >
-                            {e.note_title ?? meta.label}
+                            {e.note_title ?? t(meta.label)}
                           </span>
                         )}
                         <span className="timeline-time">{fmtTime(e.created_at)}</span>
                         {e.device_id && (
-                          <span className="timeline-device" title={`操作设备: ${e.device_id}`}>
+                          <span className="timeline-device" title={t("device0", String(e.device_id))}>
                             #{e.device_id.slice(0, 8)}
                           </span>
                         )}
                       </div>
-                      {!isTodoAction(e) && <div className="timeline-action">{meta.label}</div>}
+                      {!isTodoAction(e) && <div className="timeline-action">{t(meta.label)}</div>}
                       {details.length > 0 && isTodoAction(e) && (
                         <button className="timeline-detail-toggle" onClick={() => toggleExpandedTodo(e.id)}>
                           {expandedTodoIds.has(e.id) ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
-                          {expandedTodoIds.has(e.id) ? '收起详情' : '详情'}
+                          {expandedTodoIds.has(e.id) ? t("collapseDetails") : t("details")}
                         </button>
                       )}
                       {details.length > 0 && (!isTodoAction(e) || expandedTodoIds.has(e.id)) && (
@@ -352,8 +356,8 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
                           {details.map((d, i) => (
                             d.kind === 'content' ? (
                               <div key={i} className="timeline-diff">
-                                <div className="timeline-diff-line old">旧:{d.old || '（空）'}</div>
-                                <div className="timeline-diff-line new">新:{d.new || '（空）'}</div>
+                                <div className="timeline-diff-line old">{t("old")}{d.old || t("empty")}</div>
+                                <div className="timeline-diff-line new">{t("new2")}{d.new || t("empty")}</div>
                               </div>
                             ) : (
                               <div key={i} className="timeline-detail">{d.text}</div>
@@ -363,8 +367,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
                       )}
                       {e.note_snapshot && (
                         <button className="timeline-snapshot-btn" onClick={() => openSnapshot(e)}>
-                          <Eye size={10} /> 查看删除时快照
-                        </button>
+                          <Eye size={10} /> {t("viewSnapshotAtDeletion")}</button>
                       )}
                     </div>
                   </div>
@@ -379,7 +382,7 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
         <div className="timeline-pager">
           <select className="select" value={pageSize} onChange={(e) => changePageSize(Number(e.target.value))}>
             {[20, 50, 100].map((s) => (
-              <option key={s} value={s}>每页 {s} 条</option>
+              <option key={s} value={s}>{t("perPage")}{s} {t("items")}</option>
             ))}
           </select>
           <div className="pager-nav">
@@ -410,14 +413,14 @@ export default function TimelineView({ entries, onOpenNote, onBack }: Props) {
         <div className="modal-overlay" onClick={() => setSnapshot(null)}>
           <div className="snapshot-box" onClick={(e) => e.stopPropagation()}>
             <div className="snapshot-header">
-              <span>删除时快照</span>
+              <span>{t("snapshotAtDeletion")}</span>
               <button className="icon-btn" onClick={() => setSnapshot(null)}>✕</button>
             </div>
-            <div className="snapshot-title">{snapshot.title || '（未命名）'}</div>
-            <div className="snapshot-content">{snapshot.content || '（空白便签）'}</div>
+            <div className="snapshot-title">{snapshot.title || t("untitled")}</div>
+            <div className="snapshot-content">{snapshot.content || t("blankNote")}</div>
             <div className="snapshot-meta">
-              创建: {snapshot.created_at.replace('T', ' ').slice(0, 16)}
-              {snapshot.deleted_by && <span className="trash-auto">· {snapshot.deleted_by === 'auto_clean' ? '自动清理' : '手动删除'}</span>}
+              {t("created")}{snapshot.created_at.replace('T', ' ').slice(0, 16)}
+              {snapshot.deleted_by && <span className="trash-auto">· {snapshot.deleted_by === 'auto_clean' ? t("automaticallyCleaned2") : t("manuallyDeleted")}</span>}
             </div>
           </div>
         </div>

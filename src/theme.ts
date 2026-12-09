@@ -159,9 +159,9 @@ export function saveTheme(name: ThemeName, customColor: string) {
 }
 
 export const THEME_PRESETS: { name: ThemeName; label: string; color: string }[] = [
-  { name: 'dark', label: '暗色', color: 'rgba(20,20,25,0.85)' },
-  { name: 'light', label: '亮色', color: '#ffffff' },
-  { name: 'blue', label: '淡蓝', color: '#c8dcf0' },
-  { name: 'purple', label: '淡紫', color: '#dcc8f0' },
-  { name: 'yellow', label: '淡黄', color: '#f0e6c8' },
+  { name: 'dark', label: 'darkTheme', color: 'rgba(20,20,25,0.85)' },
+  { name: 'light', label: 'lightTheme', color: '#ffffff' },
+  { name: 'blue', label: 'blueTheme', color: '#c8dcf0' },
+  { name: 'purple', label: 'purpleTheme', color: '#dcc8f0' },
+  { name: 'yellow', label: 'yellowTheme', color: '#f0e6c8' },
 ]

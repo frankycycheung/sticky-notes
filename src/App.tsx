@@ -9,6 +9,7 @@ import {
   LayoutGrid, Folder, Timer,
 } from 'lucide-react'
 import './App.css'
+import './priority.css'
 import type { Category, Note, TodoItem, TimelineEntry, ContextMenu, SortMode, PrivacyStatus } from './types'
 import SettingsPanel, { isEdgeDockEnabled } from './components/SettingsPanel'
 import PinToggleIcon from './components/PinToggleIcon'
@@ -24,16 +25,19 @@ import TodoView from './components/TodoView'
 import TrashView from './components/TrashView'
 import TimelineView from './components/TimelineView'
 import { DragIndicator } from './components/DragIndicator'
+import { categoryLabel, errorText, relativeTime, t, useLocale } from './i18n'
+import { listenForFileDrop } from './fileDrop'
 
 loadTheme()
 
 type View = 'notes' | 'todos' | 'trash' | 'timeline'
 
 const SORT_OPTIONS: { key: SortMode; label: string }[] = [
-  { key: 'updated', label: '按更新时间' },
-  { key: 'created', label: '按创建时间' },
-  { key: 'title', label: '按标题' },
-  { key: 'custom', label: '自定义(拖拽)' },
+  { key: 'priority', label: "priority" },
+  { key: 'updated', label: "recentlyUpdated" },
+  { key: 'created', label: "recentlyCreated" },
+  { key: 'title', label: "title" },
+  { key: 'custom', label: "customDragToReorder" },
 ]
 
 export default function App() {
@@ -45,6 +49,7 @@ export default function App() {
 }
 
 function AppInner() {
+  const locale = useLocale()
   const [notes, setNotes] = useState<Note[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [todos, setTodos] = useState<Record<number, TodoItem[]>>({})
@@ -52,7 +57,7 @@ function AppInner() {
   const [view, setView] = useState<View>('notes')
   const [activeCategoryId, setActiveCategoryId] = useState<number | null>(null)
   const [search, setSearch] = useState('')
-  const [sortMode, setSortMode] = useState<SortMode>('updated')
+  const [sortMode, setSortMode] = useState<SortMode>('priority')
   const [loaded, setLoaded] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null)
   // 「移动到分组」就地展开(窄管理台放不下侧边飞层,展开在菜单内部紧贴父级)
@@ -131,7 +136,7 @@ function AppInner() {
     try {
       setTimeline(await invoke<TimelineEntry[]>('get_all_timeline'))
     } catch (e) {
-      showError(`加载时间轴失败: ${e}`)
+      showError(t("couldNotLoadTimeline0", errorText(e)))
     }
   }, [showError])
 
@@ -139,7 +144,7 @@ function AppInner() {
     try {
       setPrivacyStatus(await invoke<PrivacyStatus>('get_privacy_status'))
     } catch (e) {
-      showError(`读取隐私设置失败: ${e}`)
+      showError(t("couldNotLoadPrivacySettings0", errorText(e)))
     }
   }, [showError])
 
@@ -165,20 +170,20 @@ function AppInner() {
 
   useEffect(() => {
     loadAll()
-      .catch((e) => showError(`初始化失败: ${e}`))
+      .catch((e) => showError(t("couldNotInitializeApp0", errorText(e))))
       .finally(() => setLoaded(true))
     loadPrivacyStatus()
     loadOpenNotes()
 
     const unlisten = listen('notes-updated', () => {
-      loadAll().catch((e) => showError(`刷新列表失败: ${e}`))
+      loadAll().catch((e) => showError(t("couldNotRefreshList0", errorText(e))))
       loadOpenNotes()
       if (viewRef.current === 'timeline') loadTimeline()
     })
 
     const unFocus = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (focused) {
-        loadAll().catch((e) => showError(`刷新列表失败: ${e}`))
+        loadAll().catch((e) => showError(t("couldNotRefreshList0", errorText(e))))
         loadOpenNotes()
       }
       // spec 7.13:失焦不锁定(否则打开隐私便签窗口后管理器失焦会立即销毁该窗口)
@@ -219,7 +224,7 @@ function AppInner() {
   // 管理台置顶:挂载时应用初始状态,后续经 manager-pin-changed 事件实时同步窗口属性
   useEffect(() => {
     const applyPin = (pinned: boolean) => {
-      getCurrentWindow().setAlwaysOnTop(pinned).catch((e) => console.error('设置窗口置顶失败:', e))
+      getCurrentWindow().setAlwaysOnTop(pinned).catch((e) => console.error('Could not set manager always-on-top:', e))
     }
     applyPin(isManagerPinned())
     const handler = (e: CustomEvent) => applyPin(e.detail)
@@ -246,26 +251,25 @@ function AppInner() {
       return first.slice(0, 30)
     }
     const openCreated = (note: Note) => {
-      invoke('open_note', { id: note.id }).catch((e) => console.error('打开便签窗口失败:', e))
+      invoke('open_note', { id: note.id }).catch((e) => console.error('Could not open note window:', e))
     }
     let disposed = false
     let unlistenDnd: (() => void) | undefined
-    listen<{ paths: string[] | null }>('tauri://drag-drop', (event) => {
-      const paths = event.payload.paths ?? []
+    listenForFileDrop((paths) => {
       if (paths.length > 0) {
         const content = paths.join('\n')
         invoke<Note>('add_note', {
-          title: '拖入的文件',
+          title: t("filesDroppedHere"),
           noteType: 'text',
           categoryId: activeCatRef.current,
         }).then((note) => invoke('update_note', { note: { ...note, content } }).then(() => openCreated(note)))
-          .catch((e) => showError(`拖拽创建失败: ${e}`))
+          .catch((e) => showError(t("couldNotCreateNoteFromDrop0", errorText(e))))
       }
     }).then((fn) => {
       // 清理先于注册完成时(如 StrictMode 双挂载)立即反注册,避免重复监听
       if (disposed) fn()
       else unlistenDnd = fn
-    })
+    }).catch((e) => console.error('Could not listen for file drops:', e))
 
     const onDragOver = (e: DragEvent) => {
       // 内部分类/卡片排序拖拽不触发「松开创建便签」提示
@@ -292,13 +296,14 @@ function AppInner() {
           noteType: 'text',
           categoryId: activeCatRef.current,
         }).then((note) => invoke('update_note', { note: { ...note, content: text } }).then(() => openCreated(note)))
-          .catch((e) => showError(`拖拽创建失败: ${e}`))
+          .catch((e) => showError(t("couldNotCreateNoteFromDrop0", errorText(e))))
       }
     }
     window.addEventListener('dragover', onDragOver)
     window.addEventListener('dragleave', onDragLeave)
     window.addEventListener('drop', onDrop)
     return () => {
+      disposed = true
       unlistenDnd?.()
       window.removeEventListener('dragover', onDragOver)
       window.removeEventListener('dragleave', onDragLeave)
@@ -403,7 +408,7 @@ function AppInner() {
     movable.splice(insertAt, 0, src)
     setCategories([...movable, ...systemCats])
     invoke('reorder_categories', { ids: movable.map((c) => c.id) }).catch((e) => {
-      showError(`分类排序失败: ${e}`)
+      showError(t("couldNotReorderCategories0", errorText(e)))
       loadAll()
     })
   }, [categories, showError, loadAll])
@@ -436,21 +441,21 @@ function AppInner() {
       })
       loadOpenNotes()
     } catch (e) {
-      showError(`新建便签失败: ${e}`)
+      showError(t("couldNotCreateNote0", errorText(e)))
     }
   }, [activeCategoryId, showError, loadOpenNotes])
 
   const deleteNote = useCallback(async (id: number) => {
     if (!(await confirmDialog({
-      title: '删除便签',
-      message: '便签将移入回收站,30 天内可恢复。',
-      confirmText: '删除',
+      title: t("deleteNote"),
+      message: t("thisNoteWillBeMovedToTrashAndCanBeRestoredFor30Days"),
+      confirmText: t("delete"),
     }))) return
     try {
       await invoke('delete_note', { id })
-      showToast('已移入回收站', 'success')
+      showToast(t("movedToTrash"), 'success')
     } catch (e) {
-      showError(`删除便签失败: ${e}`)
+      showError(t("couldNotDeleteNote0", errorText(e)))
     }
   }, [showError])
 
@@ -460,7 +465,21 @@ function AppInner() {
     try {
       await invoke('set_note_pinned', { id: note.id, pinned })
     } catch (e) {
-      showError(`切换置顶失败: ${e}`)
+      showError(t("couldNotTogglePin0", errorText(e)))
+    }
+  }, [showError])
+
+  const arrangeOpenNotesByPriority = useCallback(async () => {
+    setSortMenuOpen(false)
+    try {
+      const count = await invoke<number>('arrange_notes_by_priority')
+      if (count === 0) {
+        showToast(t("noOpenNotesToArrange"), 'info')
+      } else {
+        showToast(t("arrangedNotes0", String(count)), 'success')
+      }
+    } catch (e) {
+      showError(t("couldNotArrangeNotes0", errorText(e)))
     }
   }, [showError])
 
@@ -470,16 +489,16 @@ function AppInner() {
     try {
       await invoke('set_note_category', { id: noteId, categoryId })
     } catch (e) {
-      showError(`移动分组失败: ${e}`)
+      showError(t("couldNotMoveCategory0", errorText(e)))
     }
   }, [showError])
 
   const duplicate = useCallback(async (id: number) => {
     try {
       await invoke('duplicate_note', { id })
-      showToast('已创建副本', 'success')
+      showToast(t("noteDuplicated"), 'success')
     } catch (e) {
-      showError(`复制便签失败: ${e}`)
+      showError(t("couldNotDuplicateNote0", errorText(e)))
     }
   }, [showError])
 
@@ -487,16 +506,16 @@ function AppInner() {
     try {
       await invoke('export_note', { id })
     } catch (e) {
-      showError(`导出失败: ${e}`)
+      showError(t("couldNotExport0", errorText(e)))
     }
   }, [showError])
 
   const exportAll = useCallback(async () => {
     try {
       await invoke('export_all')
-      showToast('导出完成', 'success')
+      showToast(t("exportComplete"), 'success')
     } catch (e) {
-      showError(`导出失败: ${e}`)
+      showError(t("couldNotExport0", errorText(e)))
     }
   }, [showError])
 
@@ -508,32 +527,37 @@ function AppInner() {
       setNewCategoryName('')
       setIsAddingCategory(false)
     } catch (e) {
-      showError(`新增分类失败: ${e}`)
+      showError(t("couldNotAddCategory0", errorText(e)))
     }
   }, [newCategoryName, showError])
 
   const renameCategory = useCallback(async (id: number) => {
     if (!renamingName.trim()) return
+    const category = categories.find((item) => item.id === id)
+    if (category && renamingName.trim() === categoryLabel(category.name)) {
+      setRenamingCategoryId(null)
+      return
+    }
     try {
       await invoke('rename_category', { id, name: renamingName.trim() })
       setRenamingCategoryId(null)
     } catch (e) {
-      showError(`重命名失败: ${e}`)
+      showError(t("couldNotRename0", errorText(e)))
     }
-  }, [renamingName, showError])
+  }, [categories, renamingName, showError])
 
   const deleteCategory = useCallback(async (id: number) => {
     if (!(await confirmDialog({
-      title: '删除分类',
-      message: '分类中的便签会移到「未分类」,确定删除?',
+      title: t("deleteCategory"),
+      message: t("notesInThisCategoryWillMoveToUncategorizedDeleteCategory"),
       danger: true,
-      confirmText: '删除',
+      confirmText: t("delete"),
     }))) return
     try {
       await invoke('delete_category', { id })
       if (activeCategoryId === id) setActiveCategoryId(null)
     } catch (e) {
-      showError(`删除分类失败: ${e}`)
+      showError(t("couldNotDeleteCategory0", errorText(e)))
     }
   }, [activeCategoryId, showError])
 
@@ -542,7 +566,7 @@ function AppInner() {
       await invoke('open_note', { id })
       loadOpenNotes()
     } catch (e) {
-      showError(`打开便签窗口失败: ${e}`)
+      showError(t("couldNotOpenNoteWindow0", errorText(e)))
     }
   }, [showError, loadOpenNotes])
 
@@ -596,27 +620,9 @@ function AppInner() {
     if (note.note_type === 'todo') {
       const items = todos[note.id] || []
       if (items.length > 0) return items[0].content
-      return '（暂无待办项）'
+      return t("noTasks")
     }
-    return note.content.split('\n').find((line) => line.trim().length > 0) || '（空白便签）'
-  }
-
-  const formatTime = (isoStr: string): string => {
-    const normalized = isoStr.replace(' ', 'T') + 'Z'
-    const date = new Date(normalized)
-    const now = new Date()
-    const diffMs = now.getTime() - date.getTime()
-    const diffMin = Math.floor(diffMs / 60000)
-    const diffHour = Math.floor(diffMs / 3600000)
-    const diffDay = Math.floor(diffMs / 86400000)
-    if (diffMin < 1) return '刚刚'
-    if (diffMin < 60) return `${diffMin}分钟前`
-    if (diffHour < 24) return `${diffHour}小时前`
-    if (diffDay === 1) return '昨天'
-    if (diffDay < 7) return `${diffDay}天前`
-    const m = date.getMonth() + 1
-    const d = date.getDate()
-    return `${m}月${d}日`
+    return note.content.split('\n').find((line) => line.trim().length > 0) || t("blankNote")
   }
 
   const activeNotes = useMemo(() => notes.filter((n) => n.status === 'active'), [notes])
@@ -635,12 +641,15 @@ function AppInner() {
       if (sortMode === 'custom') {
         return a.sort_order - b.sort_order
       }
-      if (sortMode === 'title') return a.title.localeCompare(b.title, 'zh-CN')
+      if (sortMode === 'priority') {
+        return a.priority - b.priority || b.updated_at.localeCompare(a.updated_at)
+      }
+      if (sortMode === 'title') return a.title.localeCompare(b.title, locale)
       if (sortMode === 'created') return b.created_at.localeCompare(a.created_at)
       if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1
       return b.updated_at.localeCompare(a.updated_at)
     })
-  }, [activeNotes, activeCategoryId, search, sortMode])
+  }, [activeNotes, activeCategoryId, search, sortMode, locale])
 
   // 自定义排序:全量 active id 落库,过滤/搜索视图下隐藏便签的相对顺序不受影响
   const customOrderedNotes = useMemo(
@@ -666,7 +675,7 @@ function AppInner() {
     const rank = new Map(arr.map((id, i) => [id, i] as const))
     setNotes((prev) => prev.map((n) => (rank.has(n.id) ? { ...n, sort_order: rank.get(n.id)! } : n)))
     invoke('reorder_notes', { ids: arr }).catch((err) => {
-      showError(`排序保存失败: ${err}`)
+      showError(t("couldNotSaveOrder0", String(err)))
       loadAll()
     })
   }, [filteredNotes, customOrderedNotes, showError, loadAll])
@@ -698,12 +707,12 @@ function AppInner() {
     <div className="app-root" onContextMenu={handleContextMenu}>
       {/* 标题栏 */}
       <div className="title-bar" data-tauri-drag-region>
-        <span className="title-text">便签</span>
+        <span className="title-text">{t("notes")}</span>
         <div className="title-controls">
           <button
             className={`title-btn ${managerPinned ? 'pinned' : ''}`}
             onClick={toggleManagerPin}
-            title={managerPinned ? '取消置顶' : '置顶'}
+            title={managerPinned ? t("unpin") : t("keepOnTop")}
             aria-pressed={managerPinned}
           >
             <PinToggleIcon pinned={managerPinned} />
@@ -711,7 +720,7 @@ function AppInner() {
           <button
             className="title-btn"
             onClick={cycleTheme}
-            title="切换主题"
+            title={t("changeTheme")}
           >
             <Palette size={13} />
           </button>
@@ -721,11 +730,11 @@ function AppInner() {
               await undock()
               getCurrentWindow().minimize()
             }}
-            title="最小化"
+            title={t("minimize")}
           >
             ─
           </button>
-          <button className="title-btn close" onClick={() => getCurrentWindow().hide()} title="关闭">
+          <button className="title-btn close" onClick={() => getCurrentWindow().hide()} title={t("close")}>
             ✕
           </button>
         </div>
@@ -733,7 +742,7 @@ function AppInner() {
 
       {/* 视图切换(顶部标签:便签/待办;spec 7.14 纯文字,选中态品牌色下划线) */}
       <div className="view-tabs">
-        {([{ key: 'notes', label: '便签' }, { key: 'todos', label: '待办' }] as { key: View; label: string }[]).map((tab) => (
+        {([{ key: 'notes', label: t("notes") }, { key: 'todos', label: t("tasks") }] as { key: View; label: string }[]).map((tab) => (
           <button
             key={tab.key}
             className={`view-tab ${view === tab.key ? 'active' : ''}`}
@@ -755,10 +764,10 @@ function AppInner() {
               <div
                 className={`category-item ${activeCategoryId === null ? 'active' : ''}`}
                 onClick={() => selectCategory(null)}
-                title="全部"
+                title={t("all")}
               >
                 <LayoutGrid size={13} className="category-icon" />
-                <span className="category-name">全部</span>
+                <span className="category-name">{t("all")}</span>
                 <span className="category-count">{activeNotes.length}</span>
               </div>
 
@@ -772,7 +781,7 @@ function AppInner() {
                     <input
                       value={renamingName}
                       onChange={(e) => setRenamingName(e.target.value)}
-                      placeholder="名称"
+                      placeholder={t("name")}
                       autoFocus
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') renameCategory(cat.id)
@@ -791,10 +800,10 @@ function AppInner() {
                       e.stopPropagation()
                       handleContextMenu(e, null, cat.id)
                     }}
-                    title={cat.name}
+                    title={categoryLabel(cat.name)}
                     onDoubleClick={() => {
                       if (isPrivacy) return
-                      setRenamingName(cat.name)
+                      setRenamingName(categoryLabel(cat.name))
                       setRenamingCategoryId(cat.id)
                     }}
                     role="listitem"
@@ -806,7 +815,7 @@ function AppInner() {
                       ) : (
                         <Folder size={10} />
                       )}
-                      {cat.name}
+                      {categoryLabel(cat.name)}
                     </span>
                     <span className="category-count">
                       {activeNotes.filter((n) => n.category_id === cat.id).length}
@@ -820,7 +829,7 @@ function AppInner() {
                   <input
                     value={newCategoryName}
                     onChange={(e) => setNewCategoryName(e.target.value)}
-                    placeholder="名称"
+                    placeholder={t("name")}
                     autoFocus
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') addCategory()
@@ -830,7 +839,7 @@ function AppInner() {
                   <button onClick={addCategory}>✓</button>
                 </div>
               ) : (
-                <button className="category-add" onClick={() => setIsAddingCategory(true)} title="新增分类">
+                <button className="category-add" onClick={() => setIsAddingCategory(true)} title={t("addCategory")}>
                   <Plus size={12} />
                 </button>
               )}
@@ -842,7 +851,7 @@ function AppInner() {
                   if (inPrivacy) lockPrivacy()
                   setView('timeline')
                 }}
-                title="时间轴"
+                title={t("timeline")}
               >
                 <Clock size={13} />
               </button>
@@ -851,9 +860,9 @@ function AppInner() {
               <button
                 className="category-tool"
                 onClick={() => {
-                  invoke('open_pomodoro').catch((e) => showError(`打开番茄钟失败: ${e}`))
+                  invoke('open_pomodoro').catch((e) => showError(t("couldNotOpenPomodoro0", errorText(e))))
                 }}
-                title="番茄钟"
+                title={t("pomodoro")}
               >
                 <Timer size={13} />
               </button>
@@ -865,14 +874,14 @@ function AppInner() {
                   if (inPrivacy) lockPrivacy()
                   setView('trash')
                 }}
-                title="回收站"
+                title={t("trash")}
               >
                 <Trash2 size={13} />
               </button>
               <button
                 className="category-settings"
                 onClick={() => setShowSettings(true)}
-                title="设置"
+                title={t("settings")}
               >
                 <Settings size={12} />
               </button>
@@ -886,26 +895,26 @@ function AppInner() {
                     ref={searchRef}
                     className="search-box"
                     type="text"
-                    placeholder="搜索..."
+                    placeholder={t("search")}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
                 <button
                   className={`toolbar-btn ${sortMenuOpen ? 'active' : ''}`}
-                  title="排序"
+                  title={t("sort")}
                   onClick={() => { setSortMenuOpen(!sortMenuOpen); setAddMenuOpen(false) }}
                 >
                   <ArrowUpDown size={13} />
                 </button>
                 <button
                   className={`toolbar-btn ${addMenuOpen ? 'active' : ''}`}
-                  title="新建"
+                  title={t("new")}
                   onClick={() => { setAddMenuOpen(!addMenuOpen); setSortMenuOpen(false) }}
                 >
                   <Plus size={13} />
                 </button>
-                <button className="toolbar-btn" title="导出全部(JSON/CSV)" onClick={exportAll}>
+                <button className="toolbar-btn" title={t("exportAllJSONCSV")} onClick={exportAll}>
                   <Download size={13} />
                 </button>
               </div>
@@ -921,19 +930,23 @@ function AppInner() {
                         setSortMenuOpen(false)
                       }}
                     >
-                      {opt.label}
+                      {t(opt.label)}
                     </div>
                   ))}
+                  <div
+                    className="popover-item"
+                    onClick={() => { void arrangeOpenNotesByPriority() }}
+                  >
+                    <LayoutGrid size={12} /> {t("arrangeOpenNotesByPriority")}
+                  </div>
                 </div>
               )}
               {addMenuOpen && (
                 <div className="popover-menu add-menu">
                   <div className="popover-item" onClick={() => { addNote('text'); setAddMenuOpen(false) }}>
-                    <Text size={12} /> 文字便签
-                  </div>
+                    <Text size={12} /> {t("textNote")}</div>
                   <div className="popover-item" onClick={() => { addNote('todo'); setAddMenuOpen(false) }}>
-                    <ListChecks size={12} /> 待办清单
-                  </div>
+                    <ListChecks size={12} /> {t("checklist")}</div>
                 </div>
               )}
 
@@ -941,17 +954,15 @@ function AppInner() {
                 <div className="privacy-hint">
                   {privacyStatus.has_password ? (
                     <>
-                      <span>隐私分类仅用于视觉隐藏,请勿存放敏感信息</span>
+                      <span>{t("thisCategoryOnlyHidesNotesFromViewDoNotStoreSensitiveInformation")}</span>
                       <button className="btn btn-ghost btn-sm" onClick={lockPrivacy}>
-                        <Lock size={10} /> 锁定
-                      </button>
+                        <Lock size={10} /> {t("lock")}</button>
                     </>
                   ) : (
                     <>
-                      <span>此分类未设密码</span>
+                      <span>{t("thisCategoryHasNoPassword")}</span>
                       <button className="btn btn-ghost btn-sm" onClick={() => setPrivacyMode('setup')}>
-                        <Lock size={10} /> 设置密码
-                      </button>
+                        <Lock size={10} /> {t("setPassword")}</button>
                     </>
                   )}
                 </div>
@@ -959,28 +970,26 @@ function AppInner() {
               {privacyActive ? (
                 <div className="privacy-locked-view">
                   <Lock size={28} />
-                  <div>隐私分类已锁定</div>
+                  <div>{t("privateCategoryLocked")}</div>
                   <button className="btn btn-primary btn-sm" onClick={() => setPrivacyMode('unlock')}>
-                    解锁
-                  </button>
+                    {t("unlock")}</button>
                 </div>
               ) : (
                 <div className={`note-list ${sortMode === 'custom' ? 'drag-enabled' : ''}`} ref={noteListRef}>
                   {filteredNotes.length === 0 ? (
-                    <div className="list-empty">{search.trim() ? '暂无结果' : '暂无便签'}</div>
+                    <div className="list-empty">{search.trim() ? t("noResults") : t("noNotes")}</div>
                   ) : (
                     filteredNotes.map((note, i) => {
                       const isDragSource = noteDrag.isSource(note.id)
                       const indicator = noteDrag.indicatorFor(note.id)
                       return (
                         <Fragment key={note.id}>
-                        {i > 0 && filteredNotes[i - 1].is_pinned && !note.is_pinned && (
+                        {sortMode !== 'priority' && i > 0 && filteredNotes[i - 1].is_pinned && !note.is_pinned && (
                           <div className="pinned-sep" />
                         )}
                         <div
                           {...noteDrag.itemProps(note.id)}
                           className={`note-card ${note.is_pinned ? 'pinned' : ''} ${isDragSource ? 'dragging' : ''} ${indicator ? 'drag-over' : ''}`}
-                          style={{ ['--note-color' as string]: note.color }}
                           onClick={() => openNoteInWindow(note.id)}
                           onContextMenu={(e) => {
                             e.stopPropagation()
@@ -989,41 +998,46 @@ function AppInner() {
                           role="listitem"
                         >
                           <DragIndicator position={indicator?.position ?? 'top'} visible={indicator !== null} />
-                          <div className="note-card-colorbar" />
+                          <span
+                            className={`note-card-colorbar priority-${note.priority}`}
+                            role="img"
+                            aria-label={`${t("priority")}: ${t(note.priority === 1 ? "high" : note.priority === 3 ? "low" : "medium")}`}
+                            title={`${t("priority")}: ${t(note.priority === 1 ? "high" : note.priority === 3 ? "low" : "medium")}`}
+                          />
                           <div className="note-card-header">
-                            <span className="note-card-icon">
+                            <span className="note-card-icon" style={{ color: note.color }} aria-hidden="true">
                               {note.note_type === 'todo' ? <ListTodo size={12} /> : <StickyNote size={12} />}
                             </span>
-                            <span className="note-card-title">{note.title ? highlightKw(note.title, search.trim()) : '（未命名）'}</span>
+                            <span className="note-card-title">{note.title ? highlightKw(note.title, search.trim()) : t("untitled")}</span>
                             {note.is_pinned && <Pin size={10} className="note-card-pin" />}
                           </div>
                           <div className="note-card-summary">
                             {highlightKw(summaryOf(note), search.trim())}
                           </div>
                           <div className="note-card-footer">
-                            <span className="note-card-time">{formatTime(note.updated_at)}</span>
+                            <span className="note-card-time">{relativeTime(note.updated_at)}</span>
                             {(() => {
                               const c = categories.find((x) => x.id === note.category_id)
-                              return c ? <span className="note-card-cat">{c.name}</span> : null
+                              return c ? <span className="note-card-cat">{categoryLabel(c.name)}</span> : null
                             })()}
                             <div className="note-card-actions">
                               <button
                                 className="icon-btn"
-                                title="在窗口中打开"
+                                title={t("openInWindow")}
                                 onClick={(e) => { e.stopPropagation(); openNoteInWindow(note.id) }}
                               >
                                 <ExternalLink size={11} />
                               </button>
                               <button
                                 className="icon-btn"
-                                title={note.is_pinned ? '取消置顶' : '置顶'}
+                                title={note.is_pinned ? t("unpin") : t("keepOnTop")}
                                 onClick={(e) => { e.stopPropagation(); togglePin(note) }}
                               >
                                 {note.is_pinned ? <PinOff size={11} /> : <Pin size={11} />}
                               </button>
                               <button
                                 className="icon-btn"
-                                title="颜色"
+                                title={t("color")}
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   setColorPicker({ x: e.clientX, y: e.clientY, noteId: note.id })
@@ -1033,14 +1047,14 @@ function AppInner() {
                               </button>
                               <button
                                 className="icon-btn"
-                                title="创建副本"
+                                title={t("duplicate")}
                                 onClick={(e) => { e.stopPropagation(); duplicate(note.id) }}
                               >
                                 <Copy size={11} />
                               </button>
                               <button
                                 className="icon-btn danger"
-                                title="删除(移入回收站)"
+                                title={t("deleteMoveToTrash")}
                                 onClick={(e) => { e.stopPropagation(); deleteNote(note.id) }}
                               >
                                 <Trash2 size={11} />
@@ -1058,12 +1072,12 @@ function AppInner() {
               {/* 已打开的便签 */}
               {openNoteIds.length > 0 && (
                 <div className="open-notes-strip">
-                  <span className="open-notes-label">已打开</span>
+                  <span className="open-notes-label">{t("open")}</span>
                   {openNoteIds.map((id) => (
                     <button
                       key={id}
                       className="open-note-chip"
-                      title="聚焦窗口"
+                      title={t("focusWindow")}
                       onClick={() => openNoteInWindow(id)}
                     >
                       {openNoteTitles.get(id)?.slice(0, 8) || `#${id}`}
@@ -1090,7 +1104,7 @@ function AppInner() {
       {dragOverWindow && (
         <div className="drop-hint">
           <StickyNote size={20} />
-          <div>松开创建便签</div>
+          <div>{t("releaseToCreateANote")}</div>
         </div>
       )}
 
@@ -1106,17 +1120,14 @@ function AppInner() {
           {contextMenu.noteId !== null ? (
             <>
               <div className="menu-item" onClick={() => { openNoteInWindow(contextMenu.noteId!); closeContextMenu() }}>
-                在窗口中打开
-              </div>
+                {t("openInWindow")}</div>
               <div className="menu-item" onClick={() => { const n = notes.find((x) => x.id === contextMenu.noteId); if (n) togglePin(n); closeContextMenu() }}>
-                {notes.find((n) => n.id === contextMenu.noteId)?.is_pinned ? '取消置顶' : '置顶'}
+                {notes.find((n) => n.id === contextMenu.noteId)?.is_pinned ? t("unpin") : t("keepOnTop")}
               </div>
               <div className="menu-item" onClick={() => { duplicate(contextMenu.noteId!); closeContextMenu() }}>
-                复制便签
-              </div>
+                {t("duplicateNote")}</div>
               <div className="menu-item" onClick={() => { exportSingle(contextMenu.noteId!); closeContextMenu() }}>
-                导出
-              </div>
+                {t("export")}</div>
               <div className="menu-separator" />
               <div
                 className="menu-item has-submenu"
@@ -1130,13 +1141,13 @@ function AppInner() {
                   setMoveMenuOpen(!moveMenuOpen)
                 }}
               >
-                <span className="menu-item-text">移动到分组</span>
+                <span className="menu-item-text">{t("moveToCategory")}</span>
                 <span className="submenu-arrow">{moveMenuOpen ? '▾' : '▸'}</span>
               </div>
               {moveMenuOpen && (
                 <>
                   <div className="menu-item sub-item" onClick={() => { moveNoteToCategory(contextMenu.noteId!, null); closeContextMenu() }}>
-                    <span className="menu-item-text">未分类{notes.find((n) => n.id === contextMenu.noteId)?.category_id == null ? ' ✓' : ''}</span>
+                    <span className="menu-item-text">{t("uncategorized")}{notes.find((n) => n.id === contextMenu.noteId)?.category_id == null ? ' ✓' : ''}</span>
                   </div>
                   {categories.map((cat) => (
                     <div
@@ -1144,15 +1155,14 @@ function AppInner() {
                       className="menu-item sub-item"
                       onClick={() => { moveNoteToCategory(contextMenu.noteId!, cat.id); closeContextMenu() }}
                     >
-                      <span className="menu-item-text">{cat.name}{notes.find((n) => n.id === contextMenu.noteId)?.category_id === cat.id ? ' ✓' : ''}</span>
+                      <span className="menu-item-text">{categoryLabel(cat.name)}{notes.find((n) => n.id === contextMenu.noteId)?.category_id === cat.id ? ' ✓' : ''}</span>
                     </div>
                   ))}
                 </>
               )}
               <div className="menu-separator" />
               <div className="menu-item danger" onClick={() => { deleteNote(contextMenu.noteId!); closeContextMenu() }}>
-                删除
-              </div>
+                {t("delete")}</div>
             </>
           ) : contextMenu.categoryId !== null ? (
             (() => {
@@ -1161,27 +1171,23 @@ function AppInner() {
               return (
                 <>
                   {!isSystem && (
-                    <div className="menu-item" onClick={() => { setRenamingCategoryId(contextMenu.categoryId!); setRenamingName(cat?.name ?? ''); closeContextMenu() }}>
-                      重命名
-                    </div>
+                    <div className="menu-item" onClick={() => { setRenamingCategoryId(contextMenu.categoryId!); setRenamingName(cat ? categoryLabel(cat.name) : ''); closeContextMenu() }}>
+                      {t("rename")}</div>
                   )}
                   {!isSystem && (
                     <div className="menu-item danger" onClick={() => { deleteCategory(contextMenu.categoryId!); closeContextMenu() }}>
-                      删除分类
-                    </div>
+                      {t("deleteCategory")}</div>
                   )}
-                  {isSystem && <div className="menu-item disabled">系统分类不可修改</div>}
+                  {isSystem && <div className="menu-item disabled">{t("systemCategoriesCannotBeEdited")}</div>}
                 </>
               )
             })()
           ) : (
             <>
               <div className="menu-item" onClick={() => { addNote('text'); closeContextMenu() }}>
-                新建文字便签
-              </div>
+                {t("newTextNote")}</div>
               <div className="menu-item" onClick={() => { addNote('todo'); closeContextMenu() }}>
-                新建待办清单
-              </div>
+                {t("newChecklist")}</div>
             </>
           )}
         </div>
@@ -1196,7 +1202,7 @@ function AppInner() {
           current={notes.find((n) => n.id === colorPicker.noteId)?.color ?? '#FFE066'}
           onPick={(color) => {
             setNotes((prev) => prev.map((n) => (n.id === colorPicker.noteId ? { ...n, color } : n)))
-            invoke('set_note_color', { id: colorPicker.noteId, color }).catch((e) => showError(`设置颜色失败: ${e}`))
+            invoke('set_note_color', { id: colorPicker.noteId, color }).catch((e) => showError(t("couldNotSetColor0", errorText(e))))
           }}
           onClose={() => setColorPicker(null)}
         />

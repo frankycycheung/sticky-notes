@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useState, useEffect } from 'react'
 
 // spec 7.10 预设:黄 / 绿 / 蓝 / 粉 / 紫 / 橙
@@ -63,8 +64,7 @@ export default function ColorPicker({ x, y, current, onPick, onClose }: Props) {
             }
           }}
         >
-          应用
-        </button>
+          {t("apply")}</button>
       </div>
     </div>
   )

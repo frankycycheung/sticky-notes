@@ -6,6 +6,7 @@ import { Zap, X } from 'lucide-react'
 import type { Category } from './types'
 import { loadTheme } from './theme'
 import './CaptureApp.css'
+import { categoryLabel, t, useLocale } from './i18n'
 
 loadTheme()
 
@@ -14,6 +15,7 @@ const MAX_CHARS = 500
 
 /** 闪电捕获栏(spec 7.12):全局快捷键唤起,Enter 快速保存到上次使用的分类 */
 function CaptureApp() {
+  useLocale()
   const [content, setContent] = useState('')
   const [category, setCategory] = useState<Category | null>(null)
   const [saved, setSaved] = useState(false)
@@ -64,7 +66,7 @@ function CaptureApp() {
       }, 350)
     } catch (e) {
       savingRef.current = false
-      console.error('保存失败:', e)
+      console.error('Could not save capture:', e)
     }
   }
 
@@ -77,17 +79,17 @@ function CaptureApp() {
       <div className="capture-panel">
         <div className="capture-header">
           <span className="capture-icon"><Zap size={12} /></span>
-          <span className="capture-title">快速便签</span>
+          <span className="capture-title">{t("quickNote")}</span>
           <span className="capture-category">
-            {category ? `保存到: ${category.name}` : '保存到: 全部'}
+            {category ? t("saveTo", categoryLabel(category.name)) : t("saveToAllNotes")}
           </span>
-          <button className="capture-close" onClick={cancel} title="取消 (Esc)">
+          <button className="capture-close" onClick={cancel} title={t("cancelEsc")}>
             <X size={13} />
           </button>
         </div>
         <textarea
           className="capture-input"
-          placeholder="输入内容,Enter 保存,Shift+Enter 换行,Esc 取消"
+          placeholder={t("typeHereEnterSavesShiftEnterAddsALineEscCancels")}
           value={content}
           maxLength={MAX_CHARS}
           autoFocus
@@ -100,7 +102,7 @@ function CaptureApp() {
           }}
         />
         <div className="capture-footer">
-          <span className="capture-hint">Enter 保存 · Shift+Enter 换行 · Esc 取消</span>
+          <span className="capture-hint">{t("enterSavesShiftEnterAddsALineEscCancels")}</span>
           <span className="capture-count">{content.length}/{MAX_CHARS}</span>
         </div>
       </div>

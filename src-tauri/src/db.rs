@@ -18,6 +18,13 @@ pub struct Note {
     pub uuid: String,
     pub title: String,
     pub content: String,
+    pub rich_content: String,
+    pub font_family: String,
+    pub font_size: i64,
+    pub text_color: String,
+    pub paper_color: String,
+    pub priority: i64,
+    pub ink_strokes: String,
     pub note_type: String, // "text" or "todo"
     pub category_id: Option<i64>,
     pub x: f64,
@@ -70,6 +77,7 @@ pub struct Attachment {
     pub file_path: String,
     pub file_size: i64,
     pub file_type: String,
+    pub managed: bool,
     pub created_at: String,
 }
 
@@ -136,9 +144,9 @@ fn row_to_pomodoro(row: &rusqlite::Row) -> rusqlite::Result<PomodoroSession> {
     })
 }
 
-const NOTE_COLS: &str = "id, uuid, title, content, note_type, category_id, x, y, width, height, \
-    opacity, is_pinned, color, sort_order, window_style, status, deleted_by, trashed_at, \
-    created_at, updated_at";
+const NOTE_COLS: &str = "id, uuid, title, content, rich_content, font_family, font_size, text_color, \
+    paper_color, priority, ink_strokes, note_type, category_id, x, y, width, height, opacity, is_pinned, color, \
+    sort_order, window_style, status, deleted_by, trashed_at, created_at, updated_at";
 
 fn row_to_note(row: &rusqlite::Row) -> rusqlite::Result<Note> {
     Ok(Note {
@@ -146,22 +154,29 @@ fn row_to_note(row: &rusqlite::Row) -> rusqlite::Result<Note> {
         uuid: row.get(1)?,
         title: row.get(2)?,
         content: row.get(3)?,
-        note_type: row.get(4)?,
-        category_id: row.get(5)?,
-        x: row.get(6)?,
-        y: row.get(7)?,
-        width: row.get(8)?,
-        height: row.get(9)?,
-        opacity: row.get(10)?,
-        is_pinned: row.get(11)?,
-        color: row.get(12)?,
-        sort_order: row.get(13)?,
-        window_style: row.get(14)?,
-        status: row.get(15)?,
-        deleted_by: row.get(16)?,
-        trashed_at: row.get(17)?,
-        created_at: row.get(18)?,
-        updated_at: row.get(19)?,
+        rich_content: row.get(4)?,
+        font_family: row.get(5)?,
+        font_size: row.get(6)?,
+        text_color: row.get(7)?,
+        paper_color: row.get(8)?,
+        priority: row.get(9)?,
+        ink_strokes: row.get(10)?,
+        note_type: row.get(11)?,
+        category_id: row.get(12)?,
+        x: row.get(13)?,
+        y: row.get(14)?,
+        width: row.get(15)?,
+        height: row.get(16)?,
+        opacity: row.get(17)?,
+        is_pinned: row.get(18)?,
+        color: row.get(19)?,
+        sort_order: row.get(20)?,
+        window_style: row.get(21)?,
+        status: row.get(22)?,
+        deleted_by: row.get(23)?,
+        trashed_at: row.get(24)?,
+        created_at: row.get(25)?,
+        updated_at: row.get(26)?,
     })
 }
 
@@ -292,9 +307,31 @@ pub fn migrate(conn: &Connection) -> Result<()> {
     if version < 3 {
         migrate_v3(conn)?;
     }
+    if version < 4 {
+        migrate_v4(conn)?;
+    }
+    if version < 5 {
+        conn.execute(
+            "ALTER TABLE notes ADD COLUMN paper_color TEXT NOT NULL DEFAULT '#FFF2B2'",
+            [],
+        )?;
+    }
     conn.execute(
-        "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', '3')",
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', '5')",
         [],
+    )?;
+    Ok(())
+}
+
+fn migrate_v4(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "ALTER TABLE notes ADD COLUMN rich_content TEXT NOT NULL DEFAULT '';
+         ALTER TABLE notes ADD COLUMN font_family TEXT NOT NULL DEFAULT 'Segoe UI';
+         ALTER TABLE notes ADD COLUMN font_size INTEGER NOT NULL DEFAULT 16;
+         ALTER TABLE notes ADD COLUMN text_color TEXT NOT NULL DEFAULT '#202124';
+         ALTER TABLE notes ADD COLUMN priority INTEGER NOT NULL DEFAULT 2;
+         ALTER TABLE notes ADD COLUMN ink_strokes TEXT NOT NULL DEFAULT '[]';
+         ALTER TABLE sticky_note_attachment ADD COLUMN managed INTEGER NOT NULL DEFAULT 0;",
     )?;
     Ok(())
 }
@@ -544,13 +581,21 @@ pub fn add_note(conn: &Connection, note: &Note) -> Result<Note> {
     let uuid = if note.uuid.is_empty() { new_uuid() } else { note.uuid.clone() };
     let color = if note.color.is_empty() { "#FFE066".to_string() } else { note.color.clone() };
     let style = if note.window_style.is_empty() { "glass".to_string() } else { note.window_style.clone() };
+    let font_family = if note.font_family.is_empty() { "Segoe UI".to_string() } else { note.font_family.clone() };
+    let font_size = if (12..=32).contains(&note.font_size) { note.font_size } else { 16 };
+    let text_color = if note.text_color.is_empty() { "#202124".to_string() } else { note.text_color.clone() };
+    let paper_color = if note.paper_color.is_empty() { "#FFF2B2".to_string() } else { note.paper_color.clone() };
+    let priority = if (1..=3).contains(&note.priority) { note.priority } else { 2 };
+    let ink_strokes = if note.ink_strokes.is_empty() { "[]".to_string() } else { note.ink_strokes.clone() };
     conn.execute(
-        "INSERT INTO notes (uuid, title, content, note_type, category_id, x, y, width, height, \
-            opacity, is_pinned, color, sort_order, window_style, status) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 'active')",
+        "INSERT INTO notes (uuid, title, content, rich_content, font_family, font_size, text_color, paper_color, priority, \
+            ink_strokes, note_type, category_id, x, y, width, height, opacity, is_pinned, color, sort_order, \
+            window_style, status) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, 'active')",
         params![
-            uuid, note.title, note.content, note.note_type, note.category_id, note.x, note.y,
-            note.width, note.height, note.opacity, note.is_pinned, color, max_order + 1, style
+            uuid, note.title, note.content, note.rich_content, font_family, font_size, text_color, paper_color, priority,
+            ink_strokes, note.note_type, note.category_id, note.x, note.y, note.width, note.height,
+            note.opacity, note.is_pinned, color, max_order + 1, style
         ],
     )?;
     get_note_by_id(conn, conn.last_insert_rowid())
@@ -562,10 +607,10 @@ pub fn add_note(conn: &Connection, note: &Note) -> Result<Note> {
 pub fn update_note(conn: &Connection, note: &Note) -> Result<()> {
     // 不写 category_id:分组移动走原子 set_note_category,防打开中的便签窗口用陈旧快照整行回写覆盖移动(同 is_pinned 策略)
     conn.execute(
-        "UPDATE notes SET title = ?1, content = ?2, note_type = ?3, x = ?4, \
-            y = ?5, width = ?6, height = ?7, opacity = ?8, updated_at = CURRENT_TIMESTAMP WHERE id = ?9",
+        "UPDATE notes SET title = ?1, content = ?2, rich_content = ?3, note_type = ?4, x = ?5, \
+            y = ?6, width = ?7, height = ?8, opacity = ?9, updated_at = CURRENT_TIMESTAMP WHERE id = ?10",
         params![
-            note.title, note.content, note.note_type, note.x, note.y,
+            note.title, note.content, note.rich_content, note.note_type, note.x, note.y,
             note.width, note.height, note.opacity, note.id
         ],
     )?;
@@ -592,6 +637,45 @@ pub fn set_note_style(conn: &Connection, id: i64, style: &str) -> Result<()> {
     conn.execute(
         "UPDATE notes SET window_style = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
         params![style, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_note_priority(conn: &Connection, id: i64, priority: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET priority = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+        params![priority, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_note_typography(
+    conn: &Connection,
+    id: i64,
+    font_family: &str,
+    font_size: i64,
+    text_color: &str,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET font_family = ?1, font_size = ?2, text_color = ?3, \
+            updated_at = CURRENT_TIMESTAMP WHERE id = ?4",
+        params![font_family, font_size, text_color, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_note_paper_color(conn: &Connection, id: i64, paper_color: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET paper_color = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+        params![paper_color, id],
+    )?;
+    Ok(())
+}
+
+pub fn set_note_ink_strokes(conn: &Connection, id: i64, strokes: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE notes SET ink_strokes = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+        params![strokes, id],
     )?;
     Ok(())
 }
@@ -695,12 +779,12 @@ pub fn reorder_notes(conn: &mut Connection, ids: &[i64]) -> Result<Vec<i64>> {
     Ok(affected)
 }
 
-pub fn duplicate_note(conn: &Connection, id: i64) -> Result<Note> {
+pub fn duplicate_note(conn: &Connection, id: i64, suffix: &str) -> Result<Note> {
     let src = get_note_by_id(conn, id)?;
     let mut copy = src.clone();
     copy.id = 0;
     copy.uuid = String::new();
-    copy.title = format!("{} (副本)", src.title);
+    copy.title = format!("{} ({})", src.title, suffix);
     copy.is_pinned = false;
     copy.status = "active".to_string();
     copy.deleted_by = None;
@@ -825,7 +909,7 @@ pub fn get_all_timeline(conn: &Connection) -> Result<Vec<TimelineEntry>> {
 
 pub fn get_attachments(conn: &Connection, note_id: i64) -> Result<Vec<Attachment>> {
     let mut stmt = conn.prepare(
-        "SELECT id, note_id, file_name, file_path, file_size, file_type, created_at \
+        "SELECT id, note_id, file_name, file_path, file_size, file_type, managed, created_at \
             FROM sticky_note_attachment WHERE note_id = ?1 ORDER BY id",
     )?;
     let items = stmt.query_map(params![note_id], |row| {
@@ -836,7 +920,8 @@ pub fn get_attachments(conn: &Connection, note_id: i64) -> Result<Vec<Attachment
             file_path: row.get(3)?,
             file_size: row.get(4)?,
             file_type: row.get(5)?,
-            created_at: row.get(6)?,
+            managed: row.get(6)?,
+            created_at: row.get(7)?,
         })
     })?.collect::<Result<Vec<_>>>()?;
     Ok(items)
@@ -863,13 +948,39 @@ pub fn add_attachment(
         file_path: file_path.to_string(),
         file_size,
         file_type: file_type.to_string(),
+        managed: false,
+        created_at: String::new(),
+    })
+}
+
+pub fn add_managed_attachment(
+    conn: &Connection,
+    note_id: i64,
+    file_name: &str,
+    file_path: &str,
+    file_size: i64,
+    file_type: &str,
+) -> Result<Attachment> {
+    conn.execute(
+        "INSERT INTO sticky_note_attachment (note_id, file_name, file_path, file_size, file_type, managed) \
+            VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+        params![note_id, file_name, file_path, file_size, file_type],
+    )?;
+    Ok(Attachment {
+        id: conn.last_insert_rowid(),
+        note_id,
+        file_name: file_name.to_string(),
+        file_path: file_path.to_string(),
+        file_size,
+        file_type: file_type.to_string(),
+        managed: true,
         created_at: String::new(),
     })
 }
 
 pub fn delete_attachment(conn: &Connection, id: i64) -> Result<Option<Attachment>> {
     let mut stmt = conn.prepare(
-        "SELECT id, note_id, file_name, file_path, file_size, file_type, created_at \
+        "SELECT id, note_id, file_name, file_path, file_size, file_type, managed, created_at \
             FROM sticky_note_attachment WHERE id = ?1",
     )?;
     let existing = stmt
@@ -881,7 +992,8 @@ pub fn delete_attachment(conn: &Connection, id: i64) -> Result<Option<Attachment
                 file_path: row.get(3)?,
                 file_size: row.get(4)?,
                 file_type: row.get(5)?,
-                created_at: row.get(6)?,
+                managed: row.get(6)?,
+                created_at: row.get(7)?,
             })
         })
         .ok();
@@ -1173,6 +1285,13 @@ mod tests {
             uuid: String::new(),
             title: "测试便签".to_string(),
             content: "内容第一行\n第二行".to_string(),
+            rich_content: String::new(),
+            font_family: "Segoe UI".to_string(),
+            font_size: 16,
+            text_color: "#202124".to_string(),
+            paper_color: "#FFF2B2".to_string(),
+            priority: 2,
+            ink_strokes: "[]".to_string(),
             note_type: "text".to_string(),
             category_id: None,
             x: 100.0,
@@ -1193,7 +1312,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_creates_v3_schema() {
+    fn migration_creates_v5_schema() {
         let conn = setup();
         // 新列存在
         let cols: Vec<String> = {
@@ -1201,7 +1320,11 @@ mod tests {
             let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
             rows.collect::<Result<Vec<_>>>().unwrap()
         };
-        for c in ["uuid", "user_id", "status", "deleted_by", "trashed_at", "color", "sort_order", "window_style", "synced"] {
+        for c in [
+            "uuid", "user_id", "status", "deleted_by", "trashed_at", "color", "sort_order",
+            "window_style", "synced", "rich_content", "font_family", "font_size", "text_color",
+            "paper_color", "priority", "ink_strokes",
+        ] {
             assert!(cols.contains(&c.to_string()), "notes 缺列 {}", c);
         }
         // 隐私分类存在且为系统分类
@@ -1215,11 +1338,52 @@ mod tests {
         let tl: i64 = conn.query_row("SELECT COUNT(*) FROM sticky_note_timeline", [], |r| r.get(0)).unwrap();
         let at: i64 = conn.query_row("SELECT COUNT(*) FROM sticky_note_attachment", [], |r| r.get(0)).unwrap();
         assert_eq!((tl, at), (0, 0));
+        let managed: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('sticky_note_attachment') WHERE name = 'managed'",
+            [],
+            |r| r.get(0),
+        ).unwrap();
+        assert_eq!(managed, 1);
+        migrate(&conn).unwrap();
+        assert_eq!(get_meta(&conn, "schema_version").unwrap().as_deref(), Some("5"));
         // categories 无 UNIQUE(重命名撞名可成功)
         let name = "工作".to_string();
         add_category(&conn, &name).unwrap();
         let c2 = add_category(&conn, &name).unwrap();
         assert_ne!(c2.id, 0);
+    }
+
+    #[test]
+    fn note_preferences_and_strokes_persist_atomically() {
+        let conn = setup();
+        let note = add_note(&conn, &sample_note()).unwrap();
+        assert_eq!((note.font_family.as_str(), note.font_size, note.text_color.as_str(), note.priority), ("Segoe UI", 16, "#202124", 2));
+        assert_eq!(note.paper_color, "#FFF2B2");
+        assert_eq!(note.ink_strokes, "[]");
+
+        set_note_priority(&conn, note.id, 1).unwrap();
+        set_note_typography(&conn, note.id, "Microsoft JhengHei", 24, "#123456").unwrap();
+        set_note_paper_color(&conn, note.id, "#D6EAF8").unwrap();
+        set_note_ink_strokes(&conn, note.id, r#"[{"points":[[0.2,0.3]]}]"#).unwrap();
+
+        let updated = get_note_by_id(&conn, note.id).unwrap();
+        assert_eq!((updated.priority, updated.font_family.as_str(), updated.font_size, updated.text_color.as_str()), (1, "Microsoft JhengHei", 24, "#123456"));
+        assert_eq!(updated.paper_color, "#D6EAF8");
+        assert_eq!(updated.ink_strokes, r#"[{"points":[[0.2,0.3]]}]"#);
+    }
+
+    #[test]
+    fn managed_attachments_are_marked_separately() {
+        let conn = setup();
+        let note = add_note(&conn, &sample_note()).unwrap();
+        add_attachment(&conn, note.id, "external.txt", r"C:\external.txt", 1, "txt").unwrap();
+        add_managed_attachment(&conn, note.id, "image.webp", "images/image.webp", 10, "webp").unwrap();
+
+        let attachments = get_attachments(&conn, note.id).unwrap();
+        assert_eq!(attachments.len(), 2);
+        assert!(!attachments[0].managed);
+        assert!(attachments[1].managed);
+        assert_eq!(attachments[1].file_path, "images/image.webp");
     }
 
     #[test]
@@ -1310,8 +1474,8 @@ mod tests {
     fn duplicate_reorder_color_style() {
         let mut conn = setup();
         let a = add_note(&conn, &sample_note()).unwrap();
-        let dup = duplicate_note(&conn, a.id).unwrap();
-        assert_eq!(dup.title, "测试便签 (副本)");
+        let dup = duplicate_note(&conn, a.id, "Copy").unwrap();
+        assert_eq!(dup.title, "测试便签 (Copy)");
         assert_ne!(dup.id, a.id);
         assert_ne!(dup.uuid, a.uuid);
         assert!(dup.sort_order > a.sort_order);
@@ -1492,7 +1656,7 @@ mod tests {
 
         // 版本号按字符串读,与 migrate 的 guard 逻辑一致
         let version = get_meta(&conn, "schema_version").unwrap().expect("schema_version 缺失");
-        assert_eq!(version, "3", "迁移后 schema_version 应为 3");
+        assert_eq!(version, "5", "迁移后 schema_version 应为 5");
 
         let after: i64 = conn
             .query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))

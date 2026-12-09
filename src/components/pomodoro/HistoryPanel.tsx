@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import type { PomodoroLap, PomodoroSession, PomodoroStats } from '../../types'
@@ -37,7 +38,7 @@ export default function HistoryPanel({ history, stats, loading, onBack, onDelete
     if (next !== null && !lapsCache[next]) {
       void loadLaps(next)
         .then((laps) => setLapsCache((prev) => ({ ...prev, [next]: laps })))
-        .catch((e) => console.error('加载节点失败:', e))
+        .catch((e) => console.error('Could not load laps:', e))
     }
   }
 
@@ -56,36 +57,35 @@ export default function HistoryPanel({ history, stats, loading, onBack, onDelete
   return (
     <div className="pomo-history">
       <div className="pomo-history-head">
-        <button type="button" className="pomo-back" onClick={onBack} title="返回计时">
+        <button type="button" className="pomo-back" onClick={onBack} title={t("backToTimer")}>
           <ChevronLeft size={14} />
-          <span>历史记录</span>
+          <span>{t("history")}</span>
         </button>
         <span className="pomo-history-total">
-          共 {stats?.total_sessions ?? history.length} 次 · {fmtHuman(stats?.total_ms ?? 0)}
+          {t("total3")}{stats?.total_sessions ?? history.length} {t("sessions2")}{fmtHuman(stats?.total_ms ?? 0)}
         </span>
       </div>
 
       <div className="pomo-stats">
         <div className="pomo-stat">
           <span className="pomo-stat-num">{fmtHuman(stats?.today_ms ?? 0)}</span>
-          <span className="pomo-stat-label">今日专注</span>
+          <span className="pomo-stat-label">{t("focusToday")}</span>
         </div>
         <div className="pomo-stat">
           <span className="pomo-stat-num">{stats?.today_completed ?? 0}</span>
-          <span className="pomo-stat-label">完成番茄</span>
+          <span className="pomo-stat-label">{t("completedSessions")}</span>
         </div>
         <div className="pomo-stat">
           <span className="pomo-stat-num">{stats?.today_laps ?? 0}</span>
-          <span className="pomo-stat-label">今日节点</span>
+          <span className="pomo-stat-label">{t("lapsToday")}</span>
         </div>
       </div>
 
       <div className="pomo-history-body">
-        {loading && <div className="pomo-empty">加载中…</div>}
+        {loading && <div className="pomo-empty">{t("loading")}</div>}
         {!loading && history.length === 0 && (
           <div className="pomo-empty">
-            还没有记录
-            <span className="pomo-empty-hint">结束一次计时后,这里会按天归档</span>
+            {t("noHistoryYet")}<span className="pomo-empty-hint">{t("finishedSessionsAreArchivedHereByDay")}</span>
           </div>
         )}
         {groups.map(([day, sessions]) => {
@@ -95,7 +95,7 @@ export default function HistoryPanel({ history, stats, loading, onBack, onDelete
               <div className="pomo-day-head">
                 <span className="pomo-day-label">{fmtDayLabel(day)}</span>
                 <span className="pomo-day-meta">
-                  {sessions.length} 次 · {fmtHuman(dayMs)}
+                  {sessions.length} {t("sessions2")}{fmtHuman(dayMs)}
                 </span>
               </div>
               {sessions.map((s) => {
@@ -108,35 +108,35 @@ export default function HistoryPanel({ history, stats, loading, onBack, onDelete
                         type="button"
                         className="pomo-session-main"
                         onClick={() => toggle(s.id)}
-                        title={open ? '收起节点' : '展开节点'}
+                        title={open ? t("collapseLaps") : t("expandLaps")}
                       >
                         <ChevronRight size={12} className="pomo-session-caret" />
                         <span className="pomo-session-time">{fmtRange(s.started_at_ms, s.finished_at_ms)}</span>
                         <span className={`pomo-session-tag ${s.mode}`}>
-                          {s.mode === 'down' ? (s.completed ? '番茄' : '倒计时') : '正计时'}
+                          {s.mode === 'down' ? (s.completed ? t("pomodoro") : t("countdown")) : t("stopwatch")}
                         </span>
-                        <span className="pomo-session-laps">{s.lap_count} 节点</span>
+                        <span className="pomo-session-laps">{s.lap_count} {t("laps2")}</span>
                         <span className="pomo-session-dur">{fmtSpan(s.elapsed_ms)}</span>
                       </button>
                       <button
                         type="button"
                         className={`pomo-session-del ${confirmId === s.id ? 'confirm' : ''}`}
                         onClick={() => askDelete(s.id)}
-                        title={confirmId === s.id ? '再点一次确认删除' : '删除这条记录'}
+                        title={confirmId === s.id ? t("confirmDelete") : t("deleteThisSession")}
                       >
                         <Trash2 size={11} />
                       </button>
                     </div>
                     {open && (
                       <div className="pomo-session-laps-list">
-                        {!laps && <div className="pomo-session-lap-line">加载中…</div>}
+                        {!laps && <div className="pomo-session-lap-line">{t("loading")}</div>}
                         {laps && laps.length === 0 && (
-                          <div className="pomo-session-lap-line">这次没有打点</div>
+                          <div className="pomo-session-lap-line">{t("noLapsInThisSession")}</div>
                         )}
                         {laps?.map((lap) => (
                           <div key={lap.id} className="pomo-session-lap-line">
                             <span className="pomo-session-lap-idx">{lap.idx}</span>
-                            <span className="pomo-session-lap-label">{lap.label || `节点 ${lap.idx}`}</span>
+                            <span className="pomo-session-lap-label">{lap.label || t("lap0", String(lap.idx))}</span>
                             <span className="pomo-session-lap-at">{fmtHm(lap.at_ms)}</span>
                             <span className="pomo-session-lap-dur">{fmtSpan(lap.lap_ms)}</span>
                           </div>

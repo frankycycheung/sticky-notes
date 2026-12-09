@@ -1,3 +1,4 @@
+import { errorText, t } from '../i18n'
 import { useMemo, useState, useCallback, useEffect } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -76,16 +77,16 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
     try {
       await invoke('update_todo', { item: { ...item, is_done: !item.is_done } })
     } catch (e) {
-      onError(`更新待办失败: ${e}`)
+      onError(t("couldNotUpdateTask0", errorText(e)))
     }
   }, [onError])
 
   const remove = useCallback(async (item: TodoItem) => {
-    if (!(await confirmDialog({ title: '删除待办', message: `删除「${item.content.slice(0, 20)}」?`, danger: true }))) return
+    if (!(await confirmDialog({ title: t("deleteTask"), message: t("delete02", String(item.content.slice(0, 20))), danger: true }))) return
     try {
       await invoke('delete_todo', { id: item.id })
     } catch (e) {
-      onError(`删除待办失败: ${e}`)
+      onError(t("couldNotDeleteTask0", errorText(e)))
     }
   }, [onError])
 
@@ -102,7 +103,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
     try {
       await invoke('update_todo', { item: { ...todos.find((t) => t.id === id)!, content } })
     } catch (e) {
-      onError(`更新待办失败: ${e}`)
+      onError(t("couldNotUpdateTask0", errorText(e)))
     }
   }, [editingId, editingContent, todos, onError])
 
@@ -115,13 +116,13 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
       let target = todoNotes[0]
       if (!target) {
-        target = await invoke<Note>('add_note', { title: '待办', noteType: 'todo', categoryId: null })
+        target = await invoke<Note>('add_note', { title: t("tasks"), noteType: 'todo', categoryId: null })
       }
       await invoke('add_todo', { noteId: target.id, content })
       setNewContent('')
       setAdding(false)
     } catch (e) {
-      onError(`添加待办失败: ${e}`)
+      onError(t("couldNotAddTask0", errorText(e)))
     }
   }, [newContent, noteById, onError])
 
@@ -133,7 +134,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
         className={`todo-row ${item.is_done ? 'done' : ''}`}
         onContextMenu={(e) => openTodoMenu(e, item)}
       >
-        <button className="todo-check" title={item.is_done ? '取消完成' : '标记完成'} onClick={() => toggle(item)}>
+        <button className="todo-check" title={item.is_done ? t("markIncomplete") : t("markComplete")} onClick={() => toggle(item)}>
           {item.is_done ? <CheckCircle2 size={15} /> : <Circle size={15} />}
         </button>
         {editingId === item.id ? (
@@ -149,7 +150,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
             }}
           />
         ) : (
-          <span className="todo-content" onClick={() => startEdit(item)} title="点击编辑">
+          <span className="todo-content" onClick={() => startEdit(item)} title={t("clickToEdit")}>
             {item.content}
           </span>
         )}
@@ -157,11 +158,11 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
         <span
           className="todo-source"
           onClick={() => onOpenNote(note.id)}
-          title="打开所属便签"
+          title={t("openParentNote")}
         >
-          ({note.title || '未命名'})
+          ({note.title || t("untitled")})
         </span>
-        <button className="icon-btn todo-del" title="删除" onClick={() => remove(item)}>
+        <button className="icon-btn todo-del" title={t("delete")} onClick={() => remove(item)}>
           <Trash2 size={12} />
         </button>
       </div>
@@ -171,20 +172,20 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
   return (
     <div className="todo-view">
       <div className="view-toolbar">
-        <span className="view-title">待办</span>
-        <span className="view-meta">{doneRows.length}/{rows.length} 已完成</span>
+        <span className="view-title">{t("tasks")}</span>
+        <span className="view-meta">{doneRows.length}/{rows.length} {t("completed")}</span>
       </div>
       <div className="todo-groups">
         {rows.length === 0 && search.trim() === '' ? (
           <div className="view-empty">
             <ListTodo size={24} />
-            <div>暂无待办项</div>
+            <div>{t("noTasks")}</div>
           </div>
         ) : (
           <>
             {pending.length > 0 && (
               <div className="todo-section">
-                <div className="todo-section-title">未完成 ({pending.length})</div>
+                <div className="todo-section-title">{t("incomplete")}{pending.length})</div>
                 {pending.map(renderRow)}
               </div>
             )}
@@ -192,7 +193,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
               <div className="todo-section">
                 <div className="todo-section-title todo-done-title" onClick={() => setDoneCollapsed((c) => !c)}>
                   {doneCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
-                  已完成 ({doneRows.length})
+                  {t("completed2")}{doneRows.length})
                 </div>
                 {!doneCollapsed && doneRows.map(renderRow)}
               </div>
@@ -200,7 +201,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
             {rows.length === 0 && search.trim() !== '' && (
               <div className="view-empty">
                 <ListTodo size={24} />
-                <div>暂无结果</div>
+                <div>{t("noResults")}</div>
               </div>
             )}
           </>
@@ -213,7 +214,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
           <div className="todo-add-row">
             <input
               value={newContent}
-              placeholder="新待办项"
+              placeholder={t("newTask")}
               autoFocus
               onChange={(e) => setNewContent(e.target.value)}
               onKeyDown={(e) => {
@@ -225,8 +226,7 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
           </div>
         ) : (
           <button className="todo-add-global" onClick={() => { setAdding(true); setNewContent('') }}>
-            <Plus size={12} /> 新增待办
-          </button>
+            <Plus size={12} /> {t("addTask")}</button>
         )}
       </div>
 
@@ -234,11 +234,9 @@ export default function TodoView({ notes, todos, privacyCategoryId, search, onOp
       {todoMenu && (
         <div className="context-menu" style={{ left: todoMenu.x, top: todoMenu.y }}>
           <div className="menu-item" onClick={() => { onOpenNote(todoMenu.item.note_id); closeTodoMenu() }}>
-            <ExternalLink size={12} /> 打开所属便签
-          </div>
+            <ExternalLink size={12} /> {t("openParentNote")}</div>
           <div className="menu-item danger" onClick={() => { remove(todoMenu.item); closeTodoMenu() }}>
-            <Trash2 size={12} /> 删除
-          </div>
+            <Trash2 size={12} /> {t("delete")}</div>
         </div>
       )}
     </div>

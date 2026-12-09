@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PomodoroLap, PomodoroMode, PomodoroSession } from '../types'
 import { pomo } from '../pomodoro/api'
 import { fmtDayKey } from '../pomodoro/format'
+import { t } from '../i18n'
 
 export type PomoPhase = 'idle' | 'running' | 'paused'
 
@@ -227,7 +228,7 @@ export function usePomodoro(opts: { mode: PomodoroMode; targetMs: number }): Pom
     const prevTotal = lapsRef.current.length ? lapsRef.current[lapsRef.current.length - 1].total_ms : 0
     const lapMs = Math.max(0, total - prevTotal)
     const at = Date.now()
-    const label = `节点 ${lapsRef.current.length + 1}`
+    const label = t('lap0', String(lapsRef.current.length + 1))
     try {
       const lap = await pomo.addLap(id, label, lapMs, total, at)
       setLaps((prev) => [...prev, lap])

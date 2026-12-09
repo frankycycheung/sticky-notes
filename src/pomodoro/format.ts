@@ -1,4 +1,4 @@
-// 番茄钟时间格式化:全部基于毫秒,不引入日期库(与项目其余部分保持一致)
+import { formatDate, t } from '../i18n'
 
 export const pad2 = (n: number) => (n < 10 ? `0${n}` : String(n))
 
@@ -23,12 +23,10 @@ export function fmtHm(ms: number): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
 /** 11月20日 周五 */
 export function fmtDateLine(ms: number): string {
   const d = new Date(ms)
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]}`
+  return formatDate(d, { month: 'short', day: 'numeric', weekday: 'short' })
 }
 
 /** 本地日期键 YYYY-MM-DD(与 SQLite date(...,'localtime') 口径一致) */
@@ -40,11 +38,11 @@ export function fmtDayKey(ms: number): string {
 /** 今天 / 昨天 / 11月18日 */
 export function fmtDayLabel(day: string): string {
   const now = Date.now()
-  if (day === fmtDayKey(now)) return '今天'
-  if (day === fmtDayKey(now - 86_400_000)) return '昨天'
+  if (day === fmtDayKey(now)) return t('today')
+  if (day === fmtDayKey(now - 86_400_000)) return t('yesterday')
   const parts = day.split('-')
   if (parts.length !== 3) return day
-  return `${Number(parts[1])}月${Number(parts[2])}日`
+  return formatDate(new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])))
 }
 
 /** 紧凑人读时长:1h24m / 24m / 38s —— 用于统计行 */

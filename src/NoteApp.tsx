@@ -1,16 +1,20 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { invoke } from '@tauri-apps/api/core'
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { listen, emit } from '@tauri-apps/api/event'
 import { LogicalSize } from '@tauri-apps/api/dpi'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Pin, X, Check, Square, Paperclip, Plus, Trash2, FileText, FileImage, FileArchive, File } from 'lucide-react'
+import { getStroke } from 'perfect-freehand'
+import { Pin, X, Check, Square, Paperclip, Plus, Trash2, FileText, FileImage, FileArchive, File as FileIcon, Bold, Italic, Underline, ImagePlus, Pencil, Highlighter, Eraser, Undo2 } from 'lucide-react'
 import type { Note, TodoItem, Attachment, WindowStyle } from './types'
 import { loadTheme } from './theme'
 import { ToastHost, showToast } from './components/Toast'
 import { ConfirmDialogHost, confirmDialog } from './components/ConfirmDialog'
 import './note.css'
+import './priority.css'
+import { errorText, relativeTime, t, useLocale } from './i18n'
+import { listenForFileDrop } from './fileDrop'
 
 loadTheme()
 
@@ -20,7 +24,7 @@ const id = Number(new URL(window.location.href).searchParams.get('id'))
 const win = getCurrentWindow()
 
 // 拖窗排除区:这些区域的 mousedown 不应触发 startDragging(交互元素 / 正文区)
-const DRAG_EXCLUDE = '.note-body, .note-context-menu, .note-resize-handle, .note-attachments, button, input, textarea'
+const DRAG_EXCLUDE = '.note-body, .note-context-menu, .note-resize-handle, .note-attachments, .priority-control, button, input, textarea'
 
 // —— 主题颜色工具:把 CSS 变量颜色字符串按透明度重建 ——
 function parseColor(c: string): [number, number, number, number] | null {
@@ -39,7 +43,9 @@ function cssVar(name: string): string {
 }
 
 /** 按便签窗口样式 + 主题 + 透明度计算卡片背景(实色不透明,渐变使用便签颜色,毛玻璃半透明) */
-function noteBackground(style: WindowStyle, color: string, opacity: number): string {
+function noteBackground(style: WindowStyle, color: string, opacity: number, paperColor: string): string {
+  const paper = parseColor(paperColor)
+  if (paper) return `rgba(${paper[0]},${paper[1]},${paper[2]},${opacity.toFixed(3)})`
   const solid = cssVar('--bg-solid') || '#141419'
   if (style === 'solid') return solid
   const glass = parseColor(cssVar('--bg-glass')) ?? [20, 20, 25, 0.55]
@@ -62,7 +68,7 @@ function fileIcon(ext: string) {
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico'].includes(e)) return <FileImage size={13} />
   if (['pdf', 'doc', 'docx', 'txt', 'md'].includes(e)) return <FileText size={13} />
   if (['zip', 'rar', '7z', 'tar', 'gz'].includes(e)) return <FileArchive size={13} />
-  return <File size={13} />
+  return <FileIcon size={13} />
 }
 
 const URL_RE = /^(https?:\/\/|www\.|mailto:)[^\s]+$/i
@@ -71,8 +77,69 @@ const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 // 从全文提取首个 URL / 邮箱(选中文本不含链接时回退,spec 7.12 全内容检测)
 const URL_IN_TEXT_RE = /(https?:\/\/|www\.|mailto:)[^\s]+/i
 const EMAIL_IN_TEXT_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
+const FONT_FAMILIES = ['Segoe UI', 'Microsoft JhengHei', 'Noto Sans TC', 'Consolas']
+const PAPER_COLORS = ['#FFF2B2', '#F8D7DA', '#D6EAF8', '#D5F5E3', '#E8DAEF', '#FDEBD0']
+const PEN_COLORS = [
+  { color: '#D93025', label: 'red' },
+  { color: '#1A73E8', label: 'blue' },
+  { color: '#202124', label: 'black' },
+]
+const HIGHLIGHTER_COLORS = [
+  { color: '#F4D03F', label: 'yellow' },
+  { color: '#58D68D', label: 'green' },
+  { color: '#F1948A', label: 'pink' },
+]
+type InkTool = 'pen' | 'highlighter' | 'eraser'
+interface InkStroke {
+  id: string
+  points: [number, number][]
+  color: string
+  size: number
+  tool: Exclude<InkTool, 'eraser'>
+}
+
+function strokePath(stroke: InkStroke, width: number, height: number): string {
+  if (!width || !height || stroke.points.length === 0) return ''
+  const points = stroke.points.map(([x, y]) => [x * width, y * height])
+  const outline = getStroke(points, {
+    size: stroke.size * width,
+    thinning: stroke.tool === 'highlighter' ? 0 : 0.55,
+    smoothing: 0.5,
+    streamline: 0.45,
+  })
+  if (!outline.length) return ''
+  return `M ${outline.map(([x, y]) => `${x},${y}`).join(' L ')} Z`
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char] ?? char)
+}
+
+function sanitizeRichContent(html: string): string {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'DIV', 'P', 'SPAN', 'FONT'])
+  const cleanNode = (node: Node): Node => {
+    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? '')
+    if (!(node instanceof HTMLElement)) return document.createTextNode('')
+    if (!allowed.has(node.tagName)) return document.createTextNode(node.textContent ?? '')
+    const clean = document.createElement(node.tagName === 'FONT' ? 'span' : node.tagName.toLowerCase())
+    if (node.tagName === 'SPAN' || node.tagName === 'FONT') {
+      const color = node.tagName === 'FONT' ? node.getAttribute('color') ?? '' : node.style.color
+      if (/^(#[0-9a-f]{3,8}|rgba?\([\d.,% ]+\))$/i.test(color)) clean.style.color = color
+    }
+    for (const child of Array.from(node.childNodes)) clean.appendChild(cleanNode(child))
+    return clean
+  }
+  const result = document.createElement('div')
+  for (const child of Array.from(template.content.childNodes)) result.appendChild(cleanNode(child))
+  return result.innerHTML
+}
 
 function NoteApp() {
+  useLocale()
   const [note, setNote] = useState<Note | null>(null)
   const [todos, setTodos] = useState<TodoItem[]>([])
   const [attachments, setAttachments] = useState<Attachment[]>([])
@@ -80,9 +147,21 @@ function NoteApp() {
   const [error, setError] = useState(false)
   const [highlight, setHighlight] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [priorityMenuOpen, setPriorityMenuOpen] = useState(false)
+  const priorityControlRef = useRef<HTMLDivElement>(null)
+  const priorityButtonRef = useRef<HTMLButtonElement>(null)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [selectedText, setSelectedText] = useState('')
   const [attachmentsOpen, setAttachmentsOpen] = useState(true)
+  const [previewImage, setPreviewImage] = useState<string | null>(null)
+  const imagePickerRef = useRef<HTMLInputElement>(null)
+  const editorAreaRef = useRef<HTMLDivElement>(null)
+  const drawingPointsRef = useRef<[number, number][]>([])
+  const [inkStrokes, setInkStrokes] = useState<InkStroke[]>([])
+  const [inkTool, setInkTool] = useState<InkTool>('pen')
+  const [inkColor, setInkColor] = useState('#D93025')
+  const [drawMode, setDrawMode] = useState(false)
+  const [editorSize, setEditorSize] = useState({ width: 1, height: 1 })
   const [showCharCount, setShowCharCount] = useState(() => {
     // spec 7.11:默认关闭
     return localStorage.getItem('showCharCount') === 'true'
@@ -126,7 +205,7 @@ function NoteApp() {
         }, 1000)
       }
     } catch (e) {
-      console.error('保存便签失败:', e)
+      console.error('Could not save note:', e)
       setSaveState('error')
     }
   }, [])
@@ -159,6 +238,29 @@ function NoteApp() {
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
   }, [])
+
+  useEffect(() => {
+    if (!note) return
+    try {
+      const saved = JSON.parse(note.ink_strokes) as InkStroke[]
+      setInkStrokes(Array.isArray(saved) ? saved : [])
+    } catch (e) {
+      console.error('Could not parse saved drawing:', e)
+      setInkStrokes([])
+    }
+  // Ink is loaded once per note; command updates do not reset in-progress strokes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.id])
+
+  useEffect(() => {
+    const element = editorAreaRef.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => {
+      setEditorSize({ width: entry.contentRect.width, height: entry.contentRect.height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [note?.id, expanded, note?.note_type])
 
   // 字段级编辑(标题/正文/透明度)
   const updateNote = useCallback((changes: Partial<Note>) => {
@@ -195,14 +297,14 @@ function NoteApp() {
       const item = await invoke<TodoItem>('add_todo', { noteId: id, content })
       setTodos((prev) => [...prev, item])
     } catch (e) {
-      console.error('新增待办失败:', e)
+      console.error('Could not add task:', e)
     }
   }, [])
 
   const deleteTodo = useCallback((item: TodoItem) => {
     pendingRef.current.todos.delete(item.id)
     setTodos((prev) => prev.filter((t) => t.id !== item.id))
-    invoke('delete_todo', { id: item.id }).catch((e) => console.error('删除待办失败:', e))
+    invoke('delete_todo', { id: item.id }).catch((e) => console.error('Could not delete task:', e))
   }, [])
 
   // —— 附件(spec 7.13) ——
@@ -210,7 +312,7 @@ function NoteApp() {
     try {
       setAttachments(await invoke<Attachment[]>('get_attachments', { noteId: id }))
     } catch (e) {
-      console.error('加载附件失败:', e)
+      console.error('Could not load attachments:', e)
     }
   }, [])
 
@@ -219,16 +321,57 @@ function NoteApp() {
       await invoke('add_attachment_path', { noteId: id, path })
       loadAttachments()
     } catch (e) {
-      showToast(`添加附件失败: ${e}`, 'error')
+      showToast(t("couldNotAddAttachment0", errorText(e)), 'error')
     }
   }, [loadAttachments])
+
+  const processImageFile = useCallback(async (file: File) => {
+    try {
+      if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'].includes(file.type)) {
+        throw new Error(t("fileIsNotAnImage"))
+      }
+      if (file.size > 32 * 1024 * 1024) throw new Error(t("imageMustBeSmallerThan32MiB"))
+      const bitmap = await createImageBitmap(file)
+      const ratio = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio))
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio))
+      const context = canvas.getContext('2d')
+      if (!context) {
+        bitmap.close()
+        throw new Error(t("couldNotProcessImage"))
+      }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      bitmap.close()
+      const optimized = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error(t("couldNotProcessImage"))), 'image/webp', 0.82)
+      })
+      if (optimized.size > 8 * 1024 * 1024) throw new Error(t("optimizedImageMustBeSmallerThan8MiB"))
+      const bytes = Array.from(new Uint8Array(await optimized.arrayBuffer()))
+      await invoke('save_image_attachment', {
+        noteId: id,
+        fileName: file.name || 'image.webp',
+        mimeType: optimized.type,
+        bytes,
+      })
+      await loadAttachments()
+    } catch (e) {
+      showToast(t("couldNotAddAttachment0", errorText(e)), 'error')
+    }
+  }, [loadAttachments])
+
+  const handleImagePicker = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? [])
+    for (const file of files) void processImageFile(file)
+    event.currentTarget.value = ''
+  }, [processImageFile])
 
   const pickAttachment = useCallback(async () => {
     try {
       await invoke('pick_attachment', { noteId: id })
       loadAttachments()
     } catch (e) {
-      showToast(`添加附件失败: ${e}`, 'error')
+      showToast(t("couldNotAddAttachment0", errorText(e)), 'error')
     }
   }, [loadAttachments])
 
@@ -236,22 +379,25 @@ function NoteApp() {
     try {
       await invoke('open_attachment', { path: att.file_path })
     } catch (e) {
-      showToast(`打开失败: ${e}`, 'error')
+      showToast(t("couldNotOpen0", errorText(e)), 'error')
     }
   }, [])
 
   const deleteAttachment = useCallback(async (att: Attachment) => {
     if (!(await confirmDialog({
-      title: '移除附件',
-      message: `从便签移除「${att.file_name}」?不会删除原文件。`,
+      title: t("removeAttachment"),
+      message: att.managed
+        ? t("removeManagedImage0FromThisNote", String(att.file_name))
+        : t("remove0FromThisNoteTheOriginalFileWillNotBeDeleted2", String(att.file_name)),
       danger: true,
-      confirmText: '移除',
+      confirmText: t("remove"),
     }))) return
     try {
       await invoke('delete_attachment', { id: att.id })
       loadAttachments()
     } catch (e) {
-      showToast(`移除失败: ${e}`, 'error')
+      showToast(t("couldNotRemoveAttachment0", errorText(e)), 'error')
+      await loadAttachments()
     }
   }, [loadAttachments])
 
@@ -263,18 +409,32 @@ function NoteApp() {
 
   // 文件拖入便签窗口 → 添加附件(Rust 侧自动转发 tauri://drag-drop)
   useEffect(() => {
+    let disposed = false
     let unlistenDnd: (() => void) | undefined
-    listen<{ paths: string[] | null }>('tauri://drag-drop', (event) => {
-      const paths = event.payload.paths ?? []
+    listenForFileDrop((paths) => {
       const existing = new Set(attachmentsRef.current.map((a) => a.file_path))
       for (const p of paths) {
-        if (!existing.has(p)) addAttachmentPath(p)
+        if (existing.has(p)) continue
+        if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(p)) {
+          void invoke<{ file_name: string; mime_type: string; bytes: number[] }>('read_image_file', { path: p })
+            .then((image) => {
+              const blob = new Blob([new Uint8Array(image.bytes)], { type: image.mime_type })
+              void processImageFile(new File([blob], image.file_name, { type: image.mime_type }))
+            })
+            .catch((e) => showToast(t("couldNotAddAttachment0", errorText(e)), 'error'))
+        } else {
+          addAttachmentPath(p)
+        }
       }
     }).then((fn) => {
-      unlistenDnd = fn
-    })
-    return () => unlistenDnd?.()
-  }, [addAttachmentPath])
+      if (disposed) fn()
+      else unlistenDnd = fn
+    }).catch((e) => console.error('Could not listen for file drops:', e))
+    return () => {
+      disposed = true
+      unlistenDnd?.()
+    }
+  }, [addAttachmentPath, processImageFile])
 
   // 紧凑 ↔ 展开:固定尺寸 240×200 / 360×420,以左上角为锚点,尺寸随防抖写库
   const setWindowState = useCallback(async (expanded: boolean) => {
@@ -343,13 +503,13 @@ function NoteApp() {
       await invoke('set_note_pinned', { id, pinned: next.is_pinned })
       await win.setAlwaysOnTop(next.is_pinned)
     } catch (e) {
-      console.error('置顶切换失败:', e)
+      console.error('Could not toggle pin:', e)
     }
   }, [flush])
 
   // 窗口样式切换(毛玻璃/实色/渐变):专用原子命令,不经 update_note
   const changeStyle = useCallback((style: WindowStyle) => {
-    invoke('set_note_style', { id, style }).catch((e) => console.error('切换样式失败:', e))
+    invoke('set_note_style', { id, style }).catch((e) => console.error('Could not change style:', e))
     setNote((prev) => {
       if (!prev) return prev
       const next = { ...prev, window_style: style }
@@ -369,10 +529,10 @@ function NoteApp() {
     const n = noteRef.current
     const isEmpty = !!n && !n.title.trim() && !n.content.trim() && todos.length === 0 && attachments.length === 0
     if (isEmpty) {
-      try { await invoke('discard_empty_note', { id }) } catch (e) { console.error('丢弃空便签失败:', e) }
+      try { await invoke('discard_empty_note', { id }) } catch (e) { console.error('Could not discard empty note:', e) }
     }
     // 先隐藏再通知,避免管理器在窗口仍可见时刷新导致列表不更新
-    const ok = await win.hide().then(() => true).catch((e) => { console.error('隐藏便签失败:', e); return false })
+    const ok = await win.hide().then(() => true).catch((e) => { console.error('Could not hide note:', e); return false })
     if (ok) emit('note-window-hidden', { id }).catch(() => {})
   }, [flush, id, todos, attachments])
 
@@ -390,9 +550,161 @@ function NoteApp() {
       win.setAlwaysOnTop(n.is_pinned).catch(() => {})
       loadAttachments()
     } catch (e) {
-      console.error('同步便签数据失败:', e)
+      console.error('Could not sync note:', e)
     }
   }, [flush, loadAttachments])
+
+  const setPriority = useCallback(async (priority: 1 | 2 | 3) => {
+    await flush()
+    const current = noteRef.current
+    if (!current || current.priority === priority) return
+    const next = { ...current, priority }
+    noteRef.current = next
+    setNote(next)
+    try {
+      await invoke('set_note_priority', { id, priority })
+      if (priority === 1 && localStorage.getItem('autoPinHighPriority') === 'true' && !current.is_pinned) {
+        await invoke('set_note_pinned', { id, pinned: true })
+        const pinned = { ...next, is_pinned: true }
+        noteRef.current = pinned
+        setNote(pinned)
+        await win.setAlwaysOnTop(true)
+      }
+    } catch (e) {
+      showToast(t("couldNotChangePriority0", errorText(e)), 'error')
+      await refresh()
+    }
+  }, [flush, refresh])
+
+  useEffect(() => {
+    if (!priorityMenuOpen) return
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !priorityControlRef.current?.contains(event.target)) {
+        setPriorityMenuOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPriorityMenuOpen(false)
+        priorityButtonRef.current?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', closeOutside)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', closeOutside)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [priorityMenuOpen])
+
+  const updateTypography = useCallback((changes: Partial<Pick<Note, 'font_family' | 'font_size' | 'text_color'>>) => {
+    const current = noteRef.current
+    if (!current) return
+    const next = { ...current, ...changes }
+    noteRef.current = next
+    setNote(next)
+    invoke('set_note_typography', {
+      id,
+      fontFamily: next.font_family,
+      fontSize: next.font_size,
+      textColor: next.text_color,
+    }).catch(async (e) => {
+      showToast(t("couldNotSaveTypography0", errorText(e)), 'error')
+      await refresh()
+    })
+  }, [refresh])
+
+  const updatePaperColor = useCallback((paperColor: string) => {
+    const current = noteRef.current
+    if (!current) return
+    const next = { ...current, paper_color: paperColor }
+    noteRef.current = next
+    setNote(next)
+    invoke('set_note_paper_color', { id, paperColor }).catch(async (e) => {
+      showToast(t("couldNotSavePaperColor0", errorText(e)), 'error')
+      await refresh()
+    })
+  }, [refresh])
+
+  const applyInlineFormat = (command: 'bold' | 'italic' | 'underline' | 'foreColor', value?: string) => {
+    document.execCommand(command, false, value)
+    const editor = document.querySelector<HTMLElement>('.note-rich-content')
+    editor?.dispatchEvent(new Event('input', { bubbles: true }))
+    editor?.focus()
+  }
+
+  const saveInkStrokes = useCallback(async (strokes: InkStroke[]) => {
+    setInkStrokes(strokes)
+    const serialized = JSON.stringify(strokes)
+    if (noteRef.current) {
+      const next = { ...noteRef.current, ink_strokes: serialized }
+      noteRef.current = next
+      setNote(next)
+    }
+    try {
+      await invoke('set_note_ink_strokes', { id, strokes: serialized })
+    } catch (e) {
+      showToast(t("couldNotSaveDrawing0", errorText(e)), 'error')
+      await refresh()
+    }
+  }, [refresh])
+
+  const undoInkStroke = useCallback(() => {
+    if (inkStrokes.length > 0) void saveInkStrokes(inkStrokes.slice(0, -1))
+  }, [inkStrokes, saveInkStrokes])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault()
+        setDrawMode((value) => !value)
+        return
+      }
+      if (drawMode && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        undoInkStroke()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [drawMode, undoInkStroke])
+
+  const pointerToInkPoint = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return [
+      Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
+      Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
+    ]
+  }
+
+  const startInkStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!drawMode || inkTool === 'eraser') return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drawingPointsRef.current = [pointerToInkPoint(event)]
+    setInkStrokes((strokes) => strokes)
+  }
+
+  const continueInkStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!drawMode || !drawingPointsRef.current.length) return
+    drawingPointsRef.current = [...drawingPointsRef.current, pointerToInkPoint(event)]
+    setInkStrokes((strokes) => [...strokes])
+  }
+
+  const finishInkStroke = () => {
+    const points = drawingPointsRef.current
+    drawingPointsRef.current = []
+    if (!points.length) return
+    const tool = inkTool === 'highlighter' ? 'highlighter' : 'pen'
+    const size = tool === 'pen' ? 2 : 16
+    void saveInkStrokes([...inkStrokes, {
+      id: crypto.randomUUID(),
+      points,
+      color: inkColor,
+      size: size / Math.max(1, editorSize.width),
+      tool,
+    }])
+  }
 
   // 初始加载 + 事件监听(highlight 闪烁 / notes-updated 同步)
   useEffect(() => {
@@ -414,7 +726,7 @@ function NoteApp() {
       } catch (e) {
         if (!cancelled) {
           setError(true)
-          console.error('加载便签失败:', e)
+          console.error('Could not load note:', e)
         }
       }
     })()
@@ -430,7 +742,7 @@ function NoteApp() {
       hlTimer = window.setTimeout(() => setHighlight(false), 1500)
     })
     const unUpdated = listen('notes-updated', () => {
-      refresh().catch((e) => console.error('刷新便签失败:', e))
+      refresh().catch((e) => console.error('Could not refresh note:', e))
     })
     return () => {
       cancelled = true
@@ -466,7 +778,7 @@ function NoteApp() {
   const copySelection = useCallback(async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      showToast('已复制', 'success')
+      showToast(t("copied"), 'success')
     } catch {
       const ta = document.createElement('textarea')
       ta.value = text
@@ -474,7 +786,7 @@ function NoteApp() {
       ta.select()
       document.execCommand('copy')
       ta.remove()
-      showToast('已复制', 'success')
+      showToast(t("copied"), 'success')
     }
   }, [])
 
@@ -484,27 +796,6 @@ function NoteApp() {
     if (t.closest('textarea, input, .todo-checkbox, .todo-delete, .note-attachments')) return
     setWindowState(!expanded)
   }, [expanded, setWindowState])
-
-  // 格式化时间为相对显示
-  const formatTime = (isoStr: string): string => {
-    // SQLite CURRENT_TIMESTAMP 返回 UTC 时间,加 Z 表示 UTC,JS 自动转本地时区
-    const normalized = isoStr.replace(' ', 'T') + 'Z'
-    const date = new Date(normalized)
-    const now = new Date()
-    const diffMs = now.getTime() - date.getTime()
-    const diffMin = Math.floor(diffMs / 60000)
-    const diffHour = Math.floor(diffMs / 3600000)
-    const diffDay = Math.floor(diffMs / 86400000)
-
-    if (diffMin < 1) return '刚刚'
-    if (diffMin < 60) return `${diffMin}分钟前`
-    if (diffHour < 24) return `${diffHour}小时前`
-    if (diffDay === 1) return '昨天'
-    if (diffDay < 7) return `${diffDay}天前`
-    const m = date.getMonth() + 1
-    const d = date.getDate()
-    return `${m}月${d}日`
-  }
 
   // Ctrl+滚轮调节透明度(用原生监听以支持 preventDefault,拦下浏览器缩放)
   // 普通滚轮不拦截:收起态滚动查看全文,展开态正文/待办列表保留原生滚动
@@ -529,8 +820,8 @@ function NoteApp() {
     return (
       <div className="note-root">
         <div className="note-card note-center-card">
-          <p>便签加载失败</p>
-          <button onClick={retry}>重试</button>
+          <p>{t("couldNotLoadNote")}</p>
+          <button onClick={retry}>{t("retry")}</button>
         </div>
       </div>
     )
@@ -539,7 +830,7 @@ function NoteApp() {
   if (!note) {
     return (
       <div className="note-root">
-        <div className="note-card note-center-card">加载中…</div>
+        <div className="note-card note-center-card">{t("loading")}</div>
       </div>
     )
   }
@@ -558,6 +849,19 @@ function NoteApp() {
   const normalizedMail = mailMatch ? `mailto:${mailMatch[0]}` : null
   const doneCount = todos.filter((t) => t.is_done).length
   const isGlass = note.window_style === 'glass'
+  const renderInkStrokes = (erasable: boolean) => inkStrokes.map((stroke) => (
+    <path
+      key={stroke.id}
+      d={strokePath(stroke, editorSize.width, editorSize.height)}
+      fill={stroke.color}
+      opacity={stroke.tool === 'highlighter' ? 0.38 : 1}
+      className={stroke.tool === 'highlighter' ? 'ink-highlighter' : 'ink-pen'}
+      onPointerDown={erasable && inkTool === 'eraser' ? (event) => {
+        event.stopPropagation()
+        void saveInkStrokes(inkStrokes.filter((item) => item.id !== stroke.id))
+      } : undefined}
+    />
+  ))
 
   return (
     <div
@@ -572,32 +876,84 @@ function NoteApp() {
     >
       <div
         className={`note-card style-${note.window_style} ${isGlass ? 'glass' : ''}`}
-        style={{ background: noteBackground(note.window_style, note.color, note.opacity) }}
+        style={{ background: noteBackground(note.window_style, note.color, note.opacity, note.paper_color) }}
       >
-        <div className="note-header">
-          <span className="note-title-text">{note.title || '无标题'}</span>
+        <div className="note-header" data-tauri-drag-region>
+          <span className="note-title-text">{note.title || t("untitled")}</span>
           {saveState !== 'idle' && (
             <span
               className={`save-dot ${saveState}`}
-              title={saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : '已保存'}
+              title={saveState === 'saving' ? t("saving") : saveState === 'error' ? t("saveFailed") : t("saved")}
             />
           )}
-          {expanded && <span className="note-time-text">{formatTime(note.updated_at)}</span>}
+          {expanded && <span className="note-time-text">{relativeTime(note.updated_at)}</span>}
           <div className="note-actions">
             <button
+              className={`draw-mode-btn ${drawMode ? 'active' : ''}`}
+              title={t("drawMode")}
+              aria-label={t("drawMode")}
+              aria-pressed={drawMode}
+              onClick={() => setDrawMode((value) => !value)}
+            >
+              <Pencil size={13} />
+            </button>
+            <div
+              className="priority-control"
+              ref={priorityControlRef}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setPriorityMenuOpen(false)
+              }}
+            >
+              <button
+                ref={priorityButtonRef}
+                className={`priority-btn priority-${note.priority}`}
+                title={`${t("priority")}: ${t(note.priority === 1 ? "high" : note.priority === 3 ? "low" : "medium")} — ${t("clickToChangePriority")}`}
+                aria-label={`${t("priority")}: ${t(note.priority === 1 ? "high" : note.priority === 3 ? "low" : "medium")}`}
+                aria-expanded={priorityMenuOpen}
+                aria-controls="priority-options"
+                onClick={() => setPriorityMenuOpen((open) => !open)}
+              >
+                <span className="priority-dot" />
+              </button>
+              {priorityMenuOpen && (
+                <div id="priority-options" className="priority-options" role="group" aria-label={t("priority")}>
+                  {([
+                    { value: 1, label: 'high' },
+                    { value: 2, label: 'medium' },
+                    { value: 3, label: 'low' },
+                  ] as const).map(({ value, label }) => (
+                    <button
+                      key={value}
+                      className={`priority-option priority-${value}`}
+                      aria-pressed={note.priority === value}
+                      onClick={() => {
+                        setPriorityMenuOpen(false)
+                        priorityButtonRef.current?.focus()
+                        void setPriority(value)
+                      }}
+                    >
+                      <span className="priority-dot" aria-hidden="true" />
+                      {t(label)}
+                      {note.priority === value && <Check size={12} aria-hidden="true" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
               className={`pin-btn ${note.is_pinned ? 'pinned' : ''}`}
-              title={note.is_pinned ? '取消置顶' : '置顶'}
+              title={note.is_pinned ? t("unpin") : t("keepOnTop")}
               onClick={togglePin}
             >
               <Pin size={13} />
             </button>
-            <button title={expanded ? '收起' : '展开'} onClick={() => setWindowState(!expanded)}>
-              {expanded ? '收起' : '展开'}
+            <button title={expanded ? t("collapse") : t("expand")} onClick={() => setWindowState(!expanded)}>
+              {expanded ? t("collapse") : t("expand")}
             </button>
-            <button title="最小化" onClick={() => win.minimize().catch(() => {})}>
+            <button title={t("minimize")} onClick={() => win.minimize().catch(() => {})}>
               ─
             </button>
-            <button className="close-btn" title="隐藏" onClick={closeNote}>
+            <button className="close-btn" title={t("hide")} onClick={closeNote}>
               <X size={14} />
             </button>
           </div>
@@ -608,29 +964,29 @@ function NoteApp() {
             <input
               className="note-title-input"
               value={note.title}
-              placeholder={note.note_type === 'todo' ? '新建待办' : '新建便签'}
+              placeholder={note.note_type === 'todo' ? t("newChecklist") : t("newNote")}
               onChange={(e) => updateNote({ title: e.target.value })}
             />
             {note.note_type === 'todo' ? (
               <div className="todo-list">
-                {todos.map((t) => (
-                  <div key={t.id} className={`todo-item ${t.is_done ? 'done' : ''}`}>
-                    <span className="todo-checkbox" onClick={() => toggleTodo(t)} title="勾选">
-                      {t.is_done ? <Check size={14} /> : <Square size={13} />}
+                {todos.map((todo) => (
+                  <div key={todo.id} className={`todo-item ${todo.is_done ? 'done' : ''}`}>
+                    <span className="todo-checkbox" onClick={() => toggleTodo(todo)} title={t("markComplete")}>
+                      {todo.is_done ? <Check size={14} /> : <Square size={13} />}
                     </span>
                     <input
                       className="todo-text"
-                      value={t.content}
-                      onChange={(e) => updateTodoContent(t, e.target.value)}
+                      value={todo.content}
+                      onChange={(e) => updateTodoContent(todo, e.target.value)}
                     />
-                    <button className="todo-delete" onClick={() => deleteTodo(t)} title="删除">
+                    <button className="todo-delete" onClick={() => deleteTodo(todo)} title={t("delete")}>
                       <X size={13} />
                     </button>
                   </div>
                 ))}
                 <div className="todo-add">
                   <input
-                    placeholder="添加新任务…"
+                    placeholder={t("addATask")}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && e.currentTarget.value.trim()) {
                         addTodo(e.currentTarget.value.trim())
@@ -641,23 +997,148 @@ function NoteApp() {
                 </div>
               </div>
             ) : (
-              <textarea
-                className="note-content"
-                value={note.content}
-                placeholder="记点什么…"
-                autoFocus
-                onChange={(e) => updateNote({ content: e.target.value })}
-              />
+              <>
+                <div className="note-style-controls">
+                  <select
+                    value={note.font_family}
+                    title={t("fontFamily")}
+                    aria-label={t("fontFamily")}
+                    onChange={(e) => updateTypography({ font_family: e.target.value })}
+                  >
+                    {FONT_FAMILIES.map((font) => <option key={font} value={font}>{font}</option>)}
+                  </select>
+                  <input
+                    type="range"
+                    min={12}
+                    max={32}
+                    value={note.font_size}
+                    title={`${t("fontSize")}: ${note.font_size}px`}
+                    aria-label={t("fontSize")}
+                    onChange={(e) => updateTypography({ font_size: Number(e.target.value) })}
+                  />
+                  <input
+                    type="color"
+                    value={note.text_color}
+                    title={t("textColor")}
+                    aria-label={t("textColor")}
+                    onChange={(e) => updateTypography({ text_color: e.target.value })}
+                  />
+                  <div className="paper-palette" role="group" aria-label={t("paperColor")}>
+                    {PAPER_COLORS.map((color) => (
+                      <button
+                        key={color}
+                        className={`paper-swatch ${note.paper_color.toLowerCase() === color.toLowerCase() ? 'selected' : ''}`}
+                        style={{ backgroundColor: color }}
+                        title={t("paperColor")}
+                        aria-label={`${t("paperColor")} ${color}`}
+                        onClick={() => updatePaperColor(color)}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="note-inline-toolbar" role="toolbar" aria-label={t("inlineFormatting")}>
+                  <button title={t("bold")} aria-label={t("bold")} onMouseDown={(e) => e.preventDefault()} onClick={() => applyInlineFormat('bold')}><Bold size={12} /></button>
+                  <button title={t("italic")} aria-label={t("italic")} onMouseDown={(e) => e.preventDefault()} onClick={() => applyInlineFormat('italic')}><Italic size={12} /></button>
+                  <button title={t("underline")} aria-label={t("underline")} onMouseDown={(e) => e.preventDefault()} onClick={() => applyInlineFormat('underline')}><Underline size={12} /></button>
+                  <input
+                    type="color"
+                    title={t("selectedTextColor")}
+                    aria-label={t("selectedTextColor")}
+                    defaultValue="#D93025"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onChange={(e) => applyInlineFormat('foreColor', e.target.value)}
+                  />
+                  <button
+                    className={drawMode ? 'active' : ''}
+                    title={t("drawMode")}
+                    aria-label={t("drawMode")}
+                    aria-pressed={drawMode}
+                    onClick={() => setDrawMode((value) => !value)}
+                  ><Pencil size={12} /></button>
+                  {drawMode && (
+                    <>
+                      <button className={inkTool === 'pen' ? 'active' : ''} title={t("pen")} aria-label={t("pen")} onClick={() => { setInkTool('pen'); setInkColor(PEN_COLORS[0].color) }}><Pencil size={12} /></button>
+                      <button className={inkTool === 'highlighter' ? 'active' : ''} title={t("highlighter")} aria-label={t("highlighter")} onClick={() => { setInkTool('highlighter'); setInkColor(HIGHLIGHTER_COLORS[0].color) }}><Highlighter size={12} /></button>
+                      <button className={inkTool === 'eraser' ? 'active' : ''} title={t("eraser")} aria-label={t("eraser")} onClick={() => setInkTool('eraser')}><Eraser size={12} /></button>
+                      <button title={t("undo")} aria-label={t("undo")} onClick={undoInkStroke}><Undo2 size={12} /></button>
+                      {inkTool !== 'eraser' && (inkTool === 'pen' ? PEN_COLORS : HIGHLIGHTER_COLORS).map((option) => (
+                        <button
+                          key={option.color}
+                          className={`ink-color-swatch ${inkColor === option.color ? 'selected' : ''}`}
+                          style={{ backgroundColor: option.color }}
+                          title={t(option.label)}
+                          aria-label={t(option.label)}
+                          onClick={() => setInkColor(option.color)}
+                        />
+                      ))}
+                    </>
+                  )}
+                </div>
+                <div className="note-editor-area" ref={editorAreaRef}>
+                  <div
+                    className="note-content note-rich-content"
+                    contentEditable={!drawMode}
+                    suppressContentEditableWarning
+                    role="textbox"
+                    aria-multiline="true"
+                    data-placeholder={t("writeSomething2")}
+                    style={{ fontFamily: note.font_family, fontSize: `${note.font_size}px`, color: note.text_color }}
+                    ref={(element) => {
+                      if (!element || element.dataset.initialized === 'true') return
+                      element.innerHTML = sanitizeRichContent(note.rich_content || escapeHtml(note.content).replace(/\n/g, '<br>'))
+                      element.dataset.initialized = 'true'
+                    }}
+                    onInput={(e) => {
+                      const editor = e.currentTarget
+                      const richContent = sanitizeRichContent(editor.innerHTML)
+                      if (richContent !== editor.innerHTML) editor.innerHTML = richContent
+                      updateNote({ content: editor.innerText.replace(/\r/g, ''), rich_content: richContent })
+                    }}
+                    onPaste={(e) => {
+                      const imageItem = Array.from(e.clipboardData.items).find((item) => item.type.startsWith('image/'))
+                      if (!imageItem) return
+                      e.preventDefault()
+                      const file = imageItem.getAsFile()
+                      if (file) void processImageFile(file)
+                    }}
+                  />
+                  <svg
+                    className={`ink-overlay ${drawMode ? 'active' : ''}`}
+                    viewBox={`0 0 ${editorSize.width} ${editorSize.height}`}
+                    preserveAspectRatio="none"
+                    style={{ pointerEvents: drawMode ? 'auto' : 'none' }}
+                    onPointerDown={startInkStroke}
+                    onPointerMove={continueInkStroke}
+                    onPointerUp={finishInkStroke}
+                    onPointerCancel={finishInkStroke}
+                  >
+                    {renderInkStrokes(true)}
+                    {drawingPointsRef.current.length > 0 && (
+                      <path
+                        d={strokePath({
+                          id: 'preview',
+                          points: drawingPointsRef.current,
+                          color: inkColor,
+                          size: (inkTool === 'pen' ? 2 : 16) / Math.max(1, editorSize.width),
+                          tool: inkTool === 'highlighter' ? 'highlighter' : 'pen',
+                        }, editorSize.width, editorSize.height)}
+                        fill={inkColor}
+                        opacity={inkTool === 'highlighter' ? 0.38 : 1}
+                      />
+                    )}
+                  </svg>
+                </div>
+              </>
             )}
 
             {/* 附件区 */}
             <div className="note-attachments">
               <div className="attachments-header" onClick={() => setAttachmentsOpen(!attachmentsOpen)}>
                 <Paperclip size={11} />
-                <span>附件 {attachments.length > 0 && `(${attachments.length})`}</span>
+                <span>{t("attachments2")}{attachments.length > 0 && `(${attachments.length})`}</span>
                 <button
                   className="attach-add"
-                  title="添加附件"
+                  title={t("addAttachment")}
                   onClick={(e) => {
                     e.stopPropagation()
                     pickAttachment()
@@ -665,35 +1146,63 @@ function NoteApp() {
                 >
                   <Plus size={11} />
                 </button>
+                <button
+                  className="attach-add"
+                  title={t("addImage")}
+                  aria-label={t("addImage")}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    imagePickerRef.current?.click()
+                  }}
+                >
+                  <ImagePlus size={11} />
+                </button>
+                <input
+                  ref={imagePickerRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp"
+                  multiple
+                  hidden
+                  onChange={handleImagePicker}
+                />
                 <span className="attach-chevron">{attachmentsOpen ? '▾' : '▸'}</span>
               </div>
               {attachmentsOpen && attachments.length > 0 && (
                 <div className="attachment-list">
                   {attachments.map((a) => (
-                    <div
-                      key={a.id}
-                      className="attachment-row"
-                      title={`双击打开: ${a.file_name}`}
-                      onDoubleClick={() => openAttachment(a)}
-                      onContextMenu={(e) => {
-                        // spec 7.13:右键附件可删除
-                        e.preventDefault()
-                        e.stopPropagation()
-                        deleteAttachment(a)
-                      }}
-                    >
-                      {fileIcon(a.file_type)}
-                      <span className="attachment-name">{a.file_name}</span>
-                      <span className="attachment-size">{fmtSize(a.file_size)}</span>
-                      <button className="attachment-del" title="移除" onClick={() => deleteAttachment(a)}>
-                        <Trash2 size={11} />
-                      </button>
+                    <div key={a.id} className={a.managed && a.file_type === 'webp' ? 'image-attachment' : undefined}>
+                      {a.managed && a.file_type === 'webp' && (
+                        <div className="attachment-image-resize" title={t("resizeImage")}>
+                          <img
+                            src={convertFileSrc(a.file_path)}
+                            alt={a.file_name}
+                            onClick={() => setPreviewImage(convertFileSrc(a.file_path))}
+                          />
+                        </div>
+                      )}
+                      <div
+                        className="attachment-row"
+                        title={t("doubleClickToOpen0", String(a.file_name))}
+                        onDoubleClick={() => openAttachment(a)}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          deleteAttachment(a)
+                        }}
+                      >
+                        {fileIcon(a.file_type)}
+                        <span className="attachment-name">{a.file_name}</span>
+                        <span className="attachment-size">{fmtSize(a.file_size)}</span>
+                        <button className="attachment-del" title={t("remove")} onClick={() => deleteAttachment(a)}>
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
               {attachmentsOpen && attachments.length === 0 && (
-                <div className="attachment-empty">拖入文件或点击 + 添加附件</div>
+                <div className="attachment-empty">{t("dropFilesHereOrClickToAttach")}</div>
               )}
             </div>
 
@@ -701,16 +1210,16 @@ function NoteApp() {
             <div className="note-statusbar">
               <span>
                 {note.note_type === 'todo'
-                  ? `${doneCount}/${todos.length} 已完成`
-                  : showCharCount ? `${note.content.replace(/\s/g, '').length} 字 · ${note.content.length} 字符` : ''}
+                  ? t("completedCount", String(doneCount), String(todos.length))
+                  : showCharCount ? t("charactersCount", String(note.content.replace(/\s/g, '').length), String(note.content.length)) : ''}
               </span>
               <span className={`statusbar-save ${saveState}`}>
-                {saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : saveState === 'saved' ? '已保存' : ''}
+                {saveState === 'saving' ? t("saving") : saveState === 'error' ? t("saveFailed") : saveState === 'saved' ? t("saved") : ''}
               </span>
             </div>
           </div>
         ) : (
-          <div className="note-body compact" onDoubleClick={handleDoubleClick} title="双击切换">
+          <div className="note-body compact" onDoubleClick={handleDoubleClick} title={t("doubleClickToToggle")}>
             {note.note_type === 'todo' ? (
               <>
                 <div className="compact-todos">
@@ -721,21 +1230,38 @@ function NoteApp() {
                     </div>
                   ))}
                 </div>
-                {todos.length === 0 && <div className="compact-empty">空待办,双击展开编辑</div>}
+                {todos.length === 0 && <div className="compact-empty">{t("noTasksDoubleClickToExpandAndEdit")}</div>}
               </>
             ) : (
-              <div className="compact-summary">{note.content || note.title || '双击展开编辑'}</div>
+              <div className="note-editor-area" ref={editorAreaRef}>
+                <div className="compact-summary">{note.content || note.title || t("doubleClickToExpand")}</div>
+                <svg
+                  className="ink-overlay"
+                  viewBox={`0 0 ${editorSize.width} ${editorSize.height}`}
+                  preserveAspectRatio="none"
+                  style={{ pointerEvents: 'none' }}
+                  aria-hidden="true"
+                >
+                  {renderInkStrokes(false)}
+                </svg>
+              </div>
             )}
             {attachments.length > 0 && (
               <div className="compact-attachments">
-                <Paperclip size={10} /> {attachments.length} 个附件
-              </div>
+                <Paperclip size={10} /> {attachments.length} {t("attachments")}</div>
             )}
           </div>
         )}
 
-        <div className="note-resize-handle" onMouseDown={startResize} title="缩放" />
+        <div className="note-resize-handle" onMouseDown={startResize} title={t("resize")} />
       </div>
+
+      {previewImage && (
+        <div className="image-preview-backdrop" onClick={() => setPreviewImage(null)}>
+          <button className="image-preview-close" title={t("close")} onClick={() => setPreviewImage(null)}><X size={16} /></button>
+          <img src={previewImage} alt={t("imagePreview")} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
 
       {menu && (
         <div
@@ -748,12 +1274,11 @@ function NoteApp() {
               <div
                 className="menu-item"
                 onClick={() => {
-                  invoke('open_url', { url: normalizedLink }).catch((e) => showToast(`打开失败: ${e}`, 'error'))
+                  invoke('open_url', { url: normalizedLink }).catch((e) => showToast(t("couldNotOpen0", errorText(e)), 'error'))
                   setMenu(null)
                 }}
               >
-                在浏览器中打开
-              </div>
+                {t("openInBrowser")}</div>
               <div className="menu-separator" />
             </>
           )}
@@ -762,38 +1287,36 @@ function NoteApp() {
               <div
                 className="menu-item"
                 onClick={() => {
-                  invoke('open_url', { url: normalizedMail }).catch((e) => showToast(`打开失败: ${e}`, 'error'))
+                  invoke('open_url', { url: normalizedMail }).catch((e) => showToast(t("couldNotOpen0", errorText(e)), 'error'))
                   setMenu(null)
                 }}
               >
-                发送邮件
-              </div>
+                {t("sendEmail")}</div>
               <div className="menu-separator" />
             </>
           )}
           {selectedText.trim() && (
             <>
               <div className="menu-item" onClick={() => { copySelection(selectedText); setMenu(null) }}>
-                复制选中文本
-              </div>
+                {t("copySelectedText")}</div>
               <div className="menu-separator" />
             </>
           )}
           <div className="menu-item" onClick={() => { togglePin(); setMenu(null) }}>
-            {note.is_pinned ? '取消置顶' : '置顶'}
+            {note.is_pinned ? t("unpin") : t("keepOnTop")}
           </div>
           <div className="menu-item" onClick={() => { changeStyle('glass'); setMenu(null) }}>
-            毛玻璃 {note.window_style === 'glass' ? '✓' : ''}
+            {t("glass")}{note.window_style === 'glass' ? '✓' : ''}
           </div>
           <div className="menu-item" onClick={() => { changeStyle('solid'); setMenu(null) }}>
-            纯色 {note.window_style === 'solid' ? '✓' : ''}
+            {t("solid")}{note.window_style === 'solid' ? '✓' : ''}
           </div>
           <div className="menu-item" onClick={() => { changeStyle('gradient'); setMenu(null) }}>
-            渐变 {note.window_style === 'gradient' ? '✓' : ''}
+            {t("gradient")}{note.window_style === 'gradient' ? '✓' : ''}
           </div>
-          <div className="menu-item danger" onClick={() => { deleteNote(); setMenu(null) }}>删除</div>
+          <div className="menu-item danger" onClick={() => { deleteNote(); setMenu(null) }}>{t("delete")}</div>
           <div className="menu-separator" />
-          <div className="menu-label">透明度</div>
+          <div className="menu-label">{t("opacity")}</div>
           <input
             type="range"
             className="menu-opacity"
@@ -804,7 +1327,7 @@ function NoteApp() {
           />
           <div className="menu-separator" />
           <div className="menu-item" onClick={() => { setWindowState(!expanded); setMenu(null) }}>
-            {expanded ? '收起' : '展开'}
+            {expanded ? t("collapse") : t("expand")}
           </div>
         </div>
       )}
