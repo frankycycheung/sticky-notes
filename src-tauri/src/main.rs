@@ -1898,7 +1898,7 @@ fn main() {
             let locale = db::get_meta(&app.state::<AppState>().db.0.lock().unwrap(), "locale")
                 .ok()
                 .flatten()
-                .unwrap_or_else(|| "en".to_string());
+                .unwrap_or_else(|| "zh-HK".to_string());
             let menu = build_tray_menu(app.handle(), &locale)?;
 
             let _tray = TrayIconBuilder::with_id("sticky-notes")

@@ -40,6 +40,13 @@ test('locale dictionaries have the same keys', () => {
   assert.deepEqual(Object.keys(en.default).sort(), Object.keys(zhHK.default).sort())
 })
 
+test('new installs default to Hong Kong Traditional Chinese while saved choices persist', () => {
+  language = null
+  assert.equal(i18n.getLocale(), 'zh-HK')
+  language = 'en'
+  assert.equal(i18n.getLocale(), 'en')
+})
+
 test('legacy category names are localized without changing other names', () => {
   language = 'en'
   assert.equal(i18n.categoryLabel('默认'), 'Default')
