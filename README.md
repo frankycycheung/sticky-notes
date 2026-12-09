@@ -2,7 +2,7 @@
 
 輕量級 Windows 桌面便條——每張便條都是獨立、無邊框、可透明的視窗，可放在桌面任何位置；資料儲存在本機 SQLite，無須連線也可使用。
 
-[![release](https://img.shields.io/github/v/release/AntonStar1A1/sticky-notes?label=release&color=e5484d)](https://github.com/AntonStar1A1/sticky-notes/releases)
+[![release](https://img.shields.io/github/v/release/frankycycheung/sticky-notes?label=release&color=e5484d)](https://github.com/frankycycheung/sticky-notes/releases)
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-4c9eeb)](#安裝)
 [![stack](https://img.shields.io/badge/Tauri%202%20·%20React%2019%20·%20Rust-24c8db)](https://v2.tauri.app/)
 [![license](https://img.shields.io/badge/license-MIT-5fae62)](LICENSE)
@@ -97,13 +97,15 @@
 
 ## 安裝
 
-從 [GitHub Releases](https://github.com/AntonStar1A1/sticky-notes/releases) 下載最新版本：
+從 [GitHub Releases](https://github.com/frankycycheung/sticky-notes/releases) 下載最新版本：
 
 | 檔案 | 說明 |
 |------|------|
 | `Sticky.Notes_<版本>_x64-setup.exe` | NSIS 安裝程式；支援應用程式內自動更新 |
 | `Sticky.Notes_<版本>_x64_en-US.msi` | MSI 安裝套件，適合批量部署 |
 | `Sticky.Notes_<版本>_x64_portable.zip` | 免安裝便攜版，解壓後即可使用，資料儲存在執行檔旁 |
+
+便攜版解壓後直接執行 `sticky-notes.exe`，毋須安裝；資料會存放在同層的 `data\` 目錄。
 
 > 自動更新使用 `releases/latest/download/latest.json`，並驗證安裝套件的簽名。
 
@@ -157,8 +159,8 @@ node --test tests\i18n.test.cjs tests\fileDrop.test.cjs
 ### 發佈新版本
 
 1. **同步版本號**：更新 `package.json`、`src-tauri/tauri.conf.json` 及 `src-tauri/Cargo.toml`。
-2. **建置**：執行 `npm run tauri build`，產物位於 `src-tauri/target/release/bundle/`。
-3. **整理發佈檔案**：將安裝套件命名為 `Sticky.Notes_<版本>_x64-*.exe/.msi`；便攜版以 `sticky-notes.exe` 及空的 `portable.txt` 打包為 zip。
+2. **建置**：執行 `npm run tauri:portable`，產生安裝套件及便攜版 zip。
+3. **整理發佈檔案**：安裝套件位於 `src-tauri/target/release/bundle/nsis/` 和 `msi/`；便攜版位於 `src-tauri/target/release/bundle/portable/Sticky.Notes_<版本>_x64_portable.zip`，可直接上傳至 Release。
 4. **簽署 NSIS 安裝套件**（金鑰位於 `~/.tauri/sticky-notes.key`）：
 
    ```bash
@@ -178,7 +180,7 @@ node --test tests\i18n.test.cjs tests\fileDrop.test.cjs
      "platforms": {
        "windows-x86_64": {
          "signature": "<.sig 檔案內容>",
-         "url": "https://github.com/AntonStar1A1/sticky-notes/releases/download/v<版本>/<安裝套件檔名>"
+         "url": "https://github.com/frankycycheung/sticky-notes/releases/download/v<版本>/<安裝套件檔名>"
        }
      }
    }
