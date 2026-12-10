@@ -376,6 +376,17 @@ button {
   color: var(--fg-faint, #6d6d78);
   pointer-events: none;
 }
+.note-link {
+  color: var(--accent, #6c8cff);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent, #6c8cff) 65%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.note-link:hover {
+  color: var(--fg, #e8e8ec);
+  text-decoration-color: currentColor;
+}
 .note-inline-toolbar {
   display: flex;
   align-items: center;

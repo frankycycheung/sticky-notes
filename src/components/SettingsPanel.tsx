@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
+import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { Wrench, ShieldCheck, Palette, Keyboard, Info, ChevronLeft, Check, RefreshCw, Download, ExternalLink } from 'lucide-react'
 import { check } from '@tauri-apps/plugin-updater'
 import type { PrivacyStatus, ShortcutInfo } from '../types'
@@ -49,6 +50,8 @@ export default function SettingsPanel({ onClose }: Props) {
   const locale = useLocale()
   const [section, setSection] = useState<Section>('basic')
   const [edgeDock, setEdgeDock] = useState(isEdgeDockEnabled())
+  const [startWithWindows, setStartWithWindows] = useState(false)
+  const [startupLoading, setStartupLoading] = useState(true)
   const [autoPinHighPriority, setAutoPinHighPriority] = useState(
     () => localStorage.getItem(AUTO_PIN_HIGH_PRIORITY_KEY) === 'true',
   )
@@ -95,9 +98,29 @@ export default function SettingsPanel({ onClose }: Props) {
   useEffect(() => {
     invoke<ShortcutInfo[]>('get_shortcuts').then(setShortcuts).catch((e) => console.error(e))
     invoke<PrivacyStatus>('get_privacy_status').then(setPrivacyStatus).catch((e) => console.error(e))
+    isEnabled()
+      .then(setStartWithWindows)
+      .catch((e) => showToast(errorText(e), 'error'))
+      .finally(() => setStartupLoading(false))
     // 版本号读取编译进二进制的 tauri.conf.json,升级后自动一致,无需手工同步
     getVersion().then(setAppVersion).catch((e) => console.error(e))
   }, [])
+
+  const toggleStartWithWindows = useCallback(async () => {
+    setStartupLoading(true)
+    try {
+      if (startWithWindows) {
+        await disable()
+      } else {
+        await enable()
+      }
+      setStartWithWindows(!startWithWindows)
+    } catch (e) {
+      showToast(errorText(e), 'error')
+    } finally {
+      setStartupLoading(false)
+    }
+  }, [startWithWindows])
 
   const checkUpdate = useCallback(async () => {
     setUpdateStatus('checking')
@@ -215,6 +238,21 @@ export default function SettingsPanel({ onClose }: Props) {
                 <option value="en">English</option>
                 <option value="zh-HK">{t("chineseHongKong")}</option>
               </select>
+            </div>
+            <div className="settings-item">
+              <div className="settings-item-info">
+                <span className="settings-item-label">{t("launchAtWindowsStartup")}</span>
+                <span className="settings-item-desc">{t("automaticallyOpenWhenYouSignInToWindows")}</span>
+              </div>
+              <button
+                className={`toggle-btn ${startWithWindows ? 'on' : 'off'}`}
+                aria-label={t("launchAtWindowsStartup")}
+                aria-pressed={startWithWindows}
+                disabled={startupLoading}
+                onClick={toggleStartWithWindows}
+              >
+                <span className="toggle-thumb" />
+              </button>
             </div>
             <div className="settings-item">
               <div className="settings-item-info">

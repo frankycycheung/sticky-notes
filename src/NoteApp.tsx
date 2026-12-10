@@ -15,6 +15,7 @@ import './note.css'
 import './priority.css'
 import { errorText, relativeTime, t, useLocale } from './i18n'
 import { listenForFileDrop } from './fileDrop'
+import { normalizeNoteLink, splitNoteLinks } from './noteLinks'
 
 loadTheme()
 
@@ -71,11 +72,8 @@ function fileIcon(ext: string) {
   return <FileIcon size={13} />
 }
 
-const URL_RE = /^(https?:\/\/|www\.|mailto:)[^\s]+$/i
 // spec 7.12 内容感知:邮箱地址 → 发送邮件
 const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
-// 从全文提取首个 URL / 邮箱(选中文本不含链接时回退,spec 7.12 全内容检测)
-const URL_IN_TEXT_RE = /(https?:\/\/|www\.|mailto:)[^\s]+/i
 const EMAIL_IN_TEXT_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
 const FONT_FAMILIES = ['Segoe UI', 'Microsoft JhengHei', 'Noto Sans TC', 'Consolas']
 const PAPER_COLORS = ['#FFF2B2', '#F8D7DA', '#D6EAF8', '#D5F5E3', '#E8DAEF', '#FDEBD0']
@@ -120,13 +118,21 @@ function escapeHtml(value: string): string {
 function sanitizeRichContent(html: string): string {
   const template = document.createElement('template')
   template.innerHTML = html
-  const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'DIV', 'P', 'SPAN', 'FONT'])
+  const allowed = new Set(['A', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'BR', 'DIV', 'P', 'SPAN', 'FONT'])
   const cleanNode = (node: Node): Node => {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? '')
     if (!(node instanceof HTMLElement)) return document.createTextNode('')
     if (!allowed.has(node.tagName)) return document.createTextNode(node.textContent ?? '')
     const clean = document.createElement(node.tagName === 'FONT' ? 'span' : node.tagName.toLowerCase())
-    if (node.tagName === 'SPAN' || node.tagName === 'FONT') {
+    if (node.tagName === 'A') {
+      const href = normalizeNoteLink(node.getAttribute('href') ?? '')
+      if (!href) return document.createTextNode(node.textContent ?? '')
+      clean.setAttribute('href', href)
+      clean.className = 'note-link'
+      if (node.getAttribute('data-note-auto-link') === 'true') {
+        clean.setAttribute('data-note-auto-link', 'true')
+      }
+    } else if (node.tagName === 'SPAN' || node.tagName === 'FONT') {
       const color = node.tagName === 'FONT' ? node.getAttribute('color') ?? '' : node.style.color
       if (/^(#[0-9a-f]{3,8}|rgba?\([\d.,% ]+\))$/i.test(color)) clean.style.color = color
     }
@@ -136,6 +142,74 @@ function sanitizeRichContent(html: string): string {
   const result = document.createElement('div')
   for (const child of Array.from(template.content.childNodes)) result.appendChild(cleanNode(child))
   return result.innerHTML
+}
+
+function linkifyRichContent(html: string): string {
+  const template = document.createElement('template')
+  template.innerHTML = sanitizeRichContent(html)
+  for (const anchor of Array.from(template.content.querySelectorAll('a[data-note-auto-link="true"]'))) {
+    anchor.replaceWith(document.createTextNode(anchor.textContent ?? ''))
+  }
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT)
+  const textNodes: Text[] = []
+  while (walker.nextNode()) {
+    const textNode = walker.currentNode as Text
+    if (!textNode.parentElement?.closest('a')) textNodes.push(textNode)
+  }
+
+  for (const textNode of textNodes) {
+    const parts = splitNoteLinks(textNode.data)
+    if (!parts.some((part) => part.href)) continue
+    const fragment = document.createDocumentFragment()
+    for (const part of parts) {
+      if (part.href) {
+        const anchor = document.createElement('a')
+        anchor.href = part.href
+        anchor.className = 'note-link'
+        anchor.setAttribute('data-note-auto-link', 'true')
+        anchor.title = t('clickToOpenLink')
+        anchor.textContent = part.text
+        fragment.appendChild(anchor)
+      } else {
+        fragment.appendChild(document.createTextNode(part.text))
+      }
+    }
+    textNode.replaceWith(fragment)
+  }
+  return sanitizeRichContent(template.innerHTML)
+}
+
+function getCaretTextOffset(element: HTMLElement): number | null {
+  const selection = window.getSelection()
+  const node = selection?.anchorNode
+  if (!selection || !node || !element.contains(node)) return null
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  range.setEnd(node, selection.anchorOffset)
+  return range.toString().length
+}
+
+function restoreCaretTextOffset(element: HTMLElement, offset: number): void {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let remaining = offset
+  const range = document.createRange()
+  while (walker.nextNode()) {
+    const text = walker.currentNode as Text
+    if (remaining <= text.length) {
+      range.setStart(text, remaining)
+      range.collapse(true)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+      return
+    }
+    remaining -= text.length
+  }
+  range.selectNodeContents(element)
+  range.collapse(false)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
 }
 
 function NoteApp() {
@@ -150,6 +224,8 @@ function NoteApp() {
   const [priorityMenuOpen, setPriorityMenuOpen] = useState(false)
   const priorityControlRef = useRef<HTMLDivElement>(null)
   const priorityButtonRef = useRef<HTMLButtonElement>(null)
+  const linkifyTimerRef = useRef<number | null>(null)
+  const isComposingRef = useRef(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [selectedText, setSelectedText] = useState('')
   const [attachmentsOpen, setAttachmentsOpen] = useState(true)
@@ -274,6 +350,27 @@ function NoteApp() {
       })
     })
   }, [schedule])
+
+  const applyLinkification = useCallback((editor: HTMLDivElement) => {
+    const caretOffset = getCaretTextOffset(editor)
+    const richContent = linkifyRichContent(editor.innerHTML)
+    if (richContent === editor.innerHTML) return
+    editor.innerHTML = richContent
+    if (caretOffset !== null) restoreCaretTextOffset(editor, caretOffset)
+    updateNote({ content: editor.innerText.replace(/\r/g, ''), rich_content: richContent })
+  }, [updateNote])
+
+  const queueLinkification = useCallback((editor: HTMLDivElement) => {
+    if (linkifyTimerRef.current !== null) window.clearTimeout(linkifyTimerRef.current)
+    linkifyTimerRef.current = window.setTimeout(() => {
+      linkifyTimerRef.current = null
+      if (editor.isConnected) applyLinkification(editor)
+    }, 500)
+  }, [applyLinkification])
+
+  useEffect(() => () => {
+    if (linkifyTimerRef.current !== null) window.clearTimeout(linkifyTimerRef.current)
+  }, [])
 
   // 待办:勾选 / 编辑内容(防抖落库)
   const toggleTodo = useCallback((item: TodoItem) => {
@@ -793,9 +890,34 @@ function NoteApp() {
   // 双击卡片切换紧凑/展开;在输入控件上的双击保留文本选择
   const handleDoubleClick = useCallback((e: ReactMouseEvent) => {
     const t = e.target as HTMLElement
-    if (t.closest('textarea, input, .todo-checkbox, .todo-delete, .note-attachments')) return
+    if (t.closest('textarea, input, a.note-link, .todo-checkbox, .todo-delete, .note-attachments')) return
     setWindowState(!expanded)
   }, [expanded, setWindowState])
+
+  const openNoteLink = useCallback((href: string) => {
+    const normalized = normalizeNoteLink(href)
+    if (!normalized) return
+    invoke('open_url', { url: normalized }).catch((e) => {
+      showToast(t("couldNotOpen0", errorText(e)), 'error')
+    })
+  }, [])
+
+  const renderNoteText = (text: string) => splitNoteLinks(text).map((part, index) => {
+    const { href } = part
+    if (!href) return <span key={index}>{part.text}</span>
+    return (
+      <a
+        key={index}
+        className="note-link"
+        href={href}
+        title={t("clickToOpenLink")}
+        onClick={(event) => {
+          event.preventDefault()
+          openNoteLink(href)
+        }}
+      >{part.text}</a>
+    )
+  })
 
   // Ctrl+滚轮调节透明度(用原生监听以支持 preventDefault,拦下浏览器缩放)
   // 普通滚轮不拦截:收起态滚动查看全文,展开态正文/待办列表保留原生滚动
@@ -837,15 +959,12 @@ function NoteApp() {
 
   // 优先选中文本,无链接时回退全文提取(spec 7.12 全内容检测)
   const selText = selectedText.trim()
-  const selectedLink = selText.match(URL_RE)
+  const selectedLink = normalizeNoteLink(selText)
   const selectedEmail = selText.match(EMAIL_RE)
-  const fallbackLink = selectedLink ? null : note.content.match(URL_IN_TEXT_RE)
+  const fallbackLink = selectedLink ? null : splitNoteLinks(note.content).find((part) => part.href)?.href ?? null
   const fallbackEmail = selectedEmail ? null : note.content.match(EMAIL_IN_TEXT_RE)
-  const linkMatch = selectedLink ?? fallbackLink
   const mailMatch = selectedEmail ?? fallbackEmail
-  const normalizedLink = linkMatch
-    ? (linkMatch[0].startsWith('www.') ? `https://${linkMatch[0]}` : linkMatch[0])
-    : null
+  const normalizedLink = selectedLink ?? fallbackLink
   const normalizedMail = mailMatch ? `mailto:${mailMatch[0]}` : null
   const doneCount = todos.filter((t) => t.is_done).length
   const isGlass = note.window_style === 'glass'
@@ -1085,7 +1204,7 @@ function NoteApp() {
                     style={{ fontFamily: note.font_family, fontSize: `${note.font_size}px`, color: note.text_color }}
                     ref={(element) => {
                       if (!element || element.dataset.initialized === 'true') return
-                      element.innerHTML = sanitizeRichContent(note.rich_content || escapeHtml(note.content).replace(/\n/g, '<br>'))
+                      element.innerHTML = linkifyRichContent(note.rich_content || escapeHtml(note.content).replace(/\n/g, '<br>'))
                       element.dataset.initialized = 'true'
                     }}
                     onInput={(e) => {
@@ -1093,6 +1212,32 @@ function NoteApp() {
                       const richContent = sanitizeRichContent(editor.innerHTML)
                       if (richContent !== editor.innerHTML) editor.innerHTML = richContent
                       updateNote({ content: editor.innerText.replace(/\r/g, ''), rich_content: richContent })
+                      if (!isComposingRef.current) queueLinkification(editor)
+                    }}
+                    onCompositionStart={() => {
+                      isComposingRef.current = true
+                      if (linkifyTimerRef.current !== null) {
+                        window.clearTimeout(linkifyTimerRef.current)
+                        linkifyTimerRef.current = null
+                      }
+                    }}
+                    onCompositionEnd={(e) => {
+                      isComposingRef.current = false
+                      queueLinkification(e.currentTarget)
+                    }}
+                    onBlur={(e) => {
+                      if (linkifyTimerRef.current !== null) {
+                        window.clearTimeout(linkifyTimerRef.current)
+                        linkifyTimerRef.current = null
+                      }
+                      const editor = e.currentTarget
+                      applyLinkification(editor)
+                    }}
+                    onClick={(event) => {
+                      const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a.note-link')
+                      if (!anchor) return
+                      event.preventDefault()
+                      openNoteLink(anchor.getAttribute('href') ?? '')
                     }}
                     onPaste={(e) => {
                       const imageItem = Array.from(e.clipboardData.items).find((item) => item.type.startsWith('image/'))
@@ -1234,7 +1379,9 @@ function NoteApp() {
               </>
             ) : (
               <div className="note-editor-area" ref={editorAreaRef}>
-                <div className="compact-summary">{note.content || note.title || t("doubleClickToExpand")}</div>
+                <div className="compact-summary">
+                  {renderNoteText(note.content || note.title || t("doubleClickToExpand"))}
+                </div>
                 <svg
                   className="ink-overlay"
                   viewBox={`0 0 ${editorSize.width} ${editorSize.height}`}

@@ -26,6 +26,7 @@
     "core:window:allow-set-skip-taskbar",
     "core:window:allow-request-user-attention",
     "core:event:default",
-    "updater:default"
+    "updater:default",
+    "autostart:default"
   ]
 }

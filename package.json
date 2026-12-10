@@ -1,7 +1,7 @@
 {
   "name": "sticky_notes",
   "private": true,
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-autostart": "^2.7.0",
     "@tauri-apps/plugin-updater": "^2.10.1",
     "lucide-react": "^1.31.0",
     "perfect-freehand": "^1.2.3",
